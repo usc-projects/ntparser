@@ -61,12 +61,7 @@ impl Version {
     pub fn bump_code_change(self) -> Self {
         let build = self.build.saturating_add(1);
         if self.revision >= COMPONENT_MAX {
-            Self::normalize(
-                self.major,
-                self.minor.saturating_add(1),
-                0,
-                build,
-            )
+            Self::normalize(self.major, self.minor.saturating_add(1), 0, build)
         } else {
             Self {
                 revision: self.revision + 1,
@@ -79,12 +74,7 @@ impl Version {
     /// Advance MINOR for significant user-facing functionality.
     pub fn bump_minor_feature(self) -> Self {
         let build = self.build.saturating_add(1);
-        Self::normalize(
-            self.major,
-            self.minor.saturating_add(1),
-            0,
-            build,
-        )
+        Self::normalize(self.major, self.minor.saturating_add(1), 0, build)
     }
 
     /// Deliberately advance MAJOR. The existing BUILD counter is preserved.

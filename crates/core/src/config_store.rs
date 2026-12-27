@@ -135,9 +135,7 @@ impl ConfigStore {
                         warnings,
                     });
                 }
-                Err(error) => warnings.push(format!(
-                    "Primary config could not be loaded: {error}"
-                )),
+                Err(error) => warnings.push(format!("Primary config could not be loaded: {error}")),
             }
         } else {
             warnings.push("Primary config does not exist.".to_owned());
@@ -164,9 +162,7 @@ impl ConfigStore {
                         warnings,
                     });
                 }
-                Err(error) => warnings.push(format!(
-                    "Backup config could not be loaded: {error}"
-                )),
+                Err(error) => warnings.push(format!("Backup config could not be loaded: {error}")),
             }
         } else {
             warnings.push("Config backup does not exist.".to_owned());
@@ -243,8 +239,7 @@ impl ConfigStore {
 
 fn read_json_object(path: &Path) -> Result<Value, String> {
     let bytes = fs::read(path).map_err(|error| error.to_string())?;
-    let value: Value =
-        serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+    let value: Value = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
 
     if !value.is_object() {
         return Err("settings root is not an object".to_owned());
@@ -291,8 +286,7 @@ fn write_json_atomic(destination: &Path, value: &Value) -> std::io::Result<()> {
     fs::create_dir_all(parent)?;
 
     let mut temporary = NamedTempFile::new_in(parent)?;
-    serde_json::to_writer_pretty(temporary.as_file_mut(), value)
-        .map_err(std::io::Error::other)?;
+    serde_json::to_writer_pretty(temporary.as_file_mut(), value).map_err(std::io::Error::other)?;
     temporary.write_all(b"\n")?;
     temporary.flush()?;
     temporary.as_file().sync_all()?;
@@ -320,7 +314,9 @@ mod tests {
     #[test]
     fn first_run_uses_factory_defaults_without_failing() {
         let directory = tempfile::tempdir().expect("temporary directory");
-        let report = store(directory.path()).load().expect("factory defaults load");
+        let report = store(directory.path())
+            .load()
+            .expect("factory defaults load");
 
         assert_eq!(report.source, ConfigLoadSource::FactoryDefaults);
         assert_eq!(report.settings["radios"]["parsing_control"], "on");
@@ -339,7 +335,9 @@ mod tests {
         )
         .expect("write config");
 
-        let report = store(directory.path()).load().expect("valid config should load");
+        let report = store(directory.path())
+            .load()
+            .expect("valid config should load");
 
         assert_eq!(report.source, ConfigLoadSource::Primary);
         assert!(report.backup_created);
@@ -366,7 +364,10 @@ mod tests {
         assert_eq!(report.source, ConfigLoadSource::Backup);
         assert!(report.primary_restored);
         assert_eq!(report.settings["radios"]["upload_format"], "jpeg");
-        assert_eq!(fs::read_to_string(primary).unwrap(), fs::read_to_string(backup).unwrap());
+        assert_eq!(
+            fs::read_to_string(primary).unwrap(),
+            fs::read_to_string(backup).unwrap()
+        );
     }
 
     #[test]
@@ -399,10 +400,9 @@ mod tests {
 
         assert!(second.changed);
         assert!(second.backup_created);
-        let backup: Value = serde_json::from_slice(
-            &fs::read(config_store.backup_path()).expect("read backup"),
-        )
-        .expect("old config backup is valid JSON");
+        let backup: Value =
+            serde_json::from_slice(&fs::read(config_store.backup_path()).expect("read backup"))
+                .expect("old config backup is valid JSON");
         assert_eq!(backup["gui"]["last_path"], "C:/Music");
 
         let loaded = config_store.load().expect("new config should load");
@@ -432,7 +432,9 @@ mod tests {
         let raw = factory_defaults().expect("embedded schema");
         let schema = ParameterSchema::from_value(&raw["radio_groups"]).expect("schema");
         let mut config = raw["factory_defaults"].clone();
-        schema.validate_config(&mut config).expect("factory settings validate");
+        schema
+            .validate_config(&mut config)
+            .expect("factory settings validate");
         assert_eq!(config["radios"].as_object().unwrap().len(), 16);
     }
 }

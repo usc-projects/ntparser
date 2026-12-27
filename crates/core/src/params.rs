@@ -231,12 +231,11 @@ fn parse_choice(value: &Value, path: &str) -> Result<ParameterChoice, ParameterS
             arguments: Vec::new(),
         }),
         Value::Array(parts) => {
-            let callback = parts
-                .first()
-                .and_then(Value::as_str)
-                .ok_or_else(|| ParameterSchemaError::InvalidCallback {
+            let callback = parts.first().and_then(Value::as_str).ok_or_else(|| {
+                ParameterSchemaError::InvalidCallback {
                     path: path.to_owned(),
-                })?;
+                }
+            })?;
             Some(ParameterAction {
                 callback: callback.to_owned(),
                 arguments: parts.iter().skip(1).cloned().collect(),
@@ -290,8 +289,7 @@ mod tests {
 
     fn schema() -> ParameterSchema {
         let data = factory_defaults().expect("embedded defaults JSON should parse");
-        ParameterSchema::from_value(&data["radio_groups"])
-            .expect("radio schema should parse")
+        ParameterSchema::from_value(&data["radio_groups"]).expect("radio schema should parse")
     }
 
     #[test]
@@ -303,7 +301,10 @@ mod tests {
         };
 
         let keys: Vec<_> = node.iter().collect();
-        assert_eq!(keys, vec!["500px", "600px", "700px", "800px", "source", "custom"]);
+        assert_eq!(
+            keys,
+            vec!["500px", "600px", "700px", "800px", "source", "custom"]
+        );
         assert_eq!(node.default_key(), Some("500px"));
         assert_eq!(node.to_string(), "500px");
         assert_eq!(node.len(), 6);
@@ -314,9 +315,18 @@ mod tests {
     fn validates_known_values_and_falls_back_to_default() {
         let schema = schema();
 
-        assert_eq!(schema.validate("upload_format", "png"), Some("png".to_owned()));
-        assert_eq!(schema.validate("upload_format", ""), Some("auto".to_owned()));
-        assert_eq!(schema.validate("upload_format", "jpeg-xl"), Some("auto".to_owned()));
+        assert_eq!(
+            schema.validate("upload_format", "png"),
+            Some("png".to_owned())
+        );
+        assert_eq!(
+            schema.validate("upload_format", ""),
+            Some("auto".to_owned())
+        );
+        assert_eq!(
+            schema.validate("upload_format", "jpeg-xl"),
+            Some("auto".to_owned())
+        );
         assert_eq!(schema.validate("unknown_group", "x"), None);
     }
 
@@ -344,7 +354,9 @@ mod tests {
         let schema = schema();
         let mut config = json!({"radios": false});
 
-        schema.validate_config(&mut config).expect("config should validate");
+        schema
+            .validate_config(&mut config)
+            .expect("config should validate");
         assert_eq!(config["radios"]["upload_format"], "auto");
         assert_eq!(config["radios"]["structure_autoclean"], "on");
         assert_eq!(config["radios"].as_object().unwrap().len(), 16);
@@ -363,7 +375,9 @@ mod tests {
             "gui": {"last_path": "C:/Music"}
         });
 
-        schema.validate_config(&mut config).expect("config should validate");
+        schema
+            .validate_config(&mut config)
+            .expect("config should validate");
         assert_eq!(config["radios"]["upload_format"], "auto");
         assert_eq!(config["radios"]["target_size"], "700px");
         assert_eq!(config["radios"]["cue_control"], "on");
@@ -401,7 +415,9 @@ mod tests {
     #[test]
     fn factory_defaults_match_the_python_configuration_groups() {
         let defaults = factory_config().expect("factory config should exist");
-        let radios = defaults["radios"].as_object().expect("radio defaults object");
+        let radios = defaults["radios"]
+            .as_object()
+            .expect("radio defaults object");
         assert_eq!(radios.len(), 16);
         assert_eq!(defaults["gui"]["window_geometry"], "800x500");
         assert_eq!(defaults["uploader"]["jpeg_quality"], 85);

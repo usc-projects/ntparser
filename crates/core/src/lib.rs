@@ -18,5 +18,7 @@ pub use params::{
     ParameterNode, ParameterSchema, ParameterSchemaError, ParameterValue,
 };
 
-pub use project::{MergeOptions, MergeReport, ProjectDocument, ProjectError, ProjectPath, ProjectSummary};
+pub use project::{
+    MergeOptions, MergeReport, ProjectDocument, ProjectError, ProjectPath, ProjectSummary,
+};
 pub use version::Version;

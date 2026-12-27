@@ -15,7 +15,11 @@ fn main() {
     let full_version = full_version.trim();
 
     let parts: Vec<&str> = full_version.split('.').collect();
-    if parts.len() != 4 || parts.iter().any(|part| part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit())) {
+    if parts.len() != 4
+        || parts
+            .iter()
+            .any(|part| part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()))
+    {
         panic!(
             "{} must contain MAJOR.MINOR.REVISION.BUILD, got {full_version:?}",
             version_path.display()
@@ -23,8 +27,7 @@ fn main() {
     }
 
     let semver = parts[..3].join(".");
-    let cargo_version = env::var("CARGO_PKG_VERSION")
-        .expect("CARGO_PKG_VERSION is set by Cargo");
+    let cargo_version = env::var("CARGO_PKG_VERSION").expect("CARGO_PKG_VERSION is set by Cargo");
 
     if semver != cargo_version {
         panic!(

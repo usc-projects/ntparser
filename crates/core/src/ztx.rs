@@ -22,7 +22,9 @@ pub enum ZtxError {
 
 /// Decode Base64(Zlib(UTF-8)) payloads used by existing ntparser projects.
 pub fn decode(payload: &str) -> Result<String, ZtxError> {
-    let encoded = payload.strip_prefix(PREFIX).ok_or(ZtxError::MissingPrefix)?;
+    let encoded = payload
+        .strip_prefix(PREFIX)
+        .ok_or(ZtxError::MissingPrefix)?;
     let compressed = STANDARD.decode(encoded)?;
     let mut decoder = ZlibDecoder::new(compressed.as_slice());
     let mut decoded = String::new();
