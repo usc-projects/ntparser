@@ -1,0 +1,101 @@
+[workspace]
+resolver = "2"
+members = ["crates/core", "crates/cli", "crates/gui", "scripts/bump-version"]
+
+[workspace.package]
+# Cargo only accepts 3-component semver. The 4th (BUILD) component of
+# MAJOR.MINOR.REVISION.BUILD scheme is tracked in the top-level `VERSION` file and
+# combined at compile time by build script.
+version = "0.12.0"
+edition = "2021"
+rust-version = "1.95"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/freecamp/freecamp"
+authors = ["Peter Sølvert (concept)", "Baidu ERNIE-5.5-Flash (code)"]
+
+[workspace.dependencies]
+# Async runtime & HTTP
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "signal", "process"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "stream", "gzip", "brotli", "cookies", "json", "form", "query", "socks"] }
+futures = "0.3"
+async-trait = "0.1"
+
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"
+
+# HTML / parsing
+html-escape = "0.3"
+
+# Audio tags & media
+lofty = "0.26"
+
+# Image processing (alpha strip / resize)
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+
+# CLI
+clap = { version = "4", features = ["derive", "env"] }
+
+# GUI
+lucide-static-svg = { version = "1.94", default-features = false, features = ["svg"] }
+usvg = "0.51"
+resvg = "0.51"
+ico = "0.6"
+eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11", "clipboard"] }
+egui = "0.38"
+raw-window-handle = "0.6"
+arboard = "3"
+rfd = "0.18"
+
+# Localisation
+mlua = { version = "0.12", features = ["lua54", "vendored"] }
+
+# Utilities
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = { version = "2", features = ["serde"] }
+parking_lot = "0.13"
+directories = "6"
+rand = "0.10"
+sha2 = "0.11"
+aes-gcm = "0.11"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+rusqlite = { version = "0.44", features = ["bundled", "backup"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rcgen = "0.14"
+ring = "0.17"
+time = "0.3"
+base64 = "0.23"
+sysinfo = "0.40"
+fs2 = "0.4"
+
+[profile.dev]
+# Line-tables-only debug info: keeps backtraces useful but small (fast to link).
+debug = 1
+
+[profile.test]
+debug = 1
+
+# Build scripts / proc-macros don't need debug info; skipping it shrinks the
+# target dir and speeds up builds. Does not affect application crate debug info.
+[profile.dev.build-override]
+debug = 0
+incremental = false
+
+[profile.test.build-override]
+debug = 0
+incremental = false
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
+[workspace.lints.clippy]
+# keep the codebase approachable for agent contributors
+too_many_arguments = "allow"
+type_complexity = "allow"
