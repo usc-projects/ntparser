@@ -1,148 +1,371 @@
 # Contributing to ntparser
 
-ntparser is a professional suite for collecting, inspecting, transforming and
-organizing release material. The current Python implementation is the
-behavioral reference while the native Rust application is developed.
+Thanks for your interest in ntparser. Contributions from human developers and
+AI agents are welcome.
 
-## Project principles
+## Project overview
 
-- **Native Rust target.** The Rust application must not require Python or a
-  Python runtime. Avoid external runtime dependencies when a suitable native
-  implementation is practical.
-- **Preserve useful behavior.** Port existing functionality deliberately.
-  Do not carry forward weak algorithms or accidental implementation details
-  merely because they exist in Python.
-- **Responsive interface.** The GUI must never wait synchronously for
-  long-running processing, network activity or file operations.
-- **Observable tasks.** A task reports its current stage and operation,
-  heartbeat/liveness, optional numeric progress, cancellation state and
-  structured result or error.
-- **File-level atomicity.** Independent files may be processed concurrently.
-  Each destination file has one logical owner for its complete update, normally
-  through a temporary file followed by atomic replacement. Do not split a
-  multi-step update of one file between unrelated tasks.
-- **Bounded memory.** Process large files as streams or chunks whenever full
-  buffering does not materially improve correctness or speed.
-- **Project compatibility.** Existing JSON project files remain first-class,
-  editable user documents. Do not replace them with a database without a
-  demonstrated need.
-- **Deterministic foundations.** File discovery, parsing, validation,
-  conversion, metadata handling and workflow control should be deterministic.
-  Keep module responsibilities explicit.
+ntparser collects, analyses and prepares local music-release and discography
+materials. The repository contains an established Python application and an
+ongoing migration to a native Rust implementation.
+
+The Python implementation is the behavioural reference during migration. New
+native application functionality belongs in Rust; the delivered Rust
+application must not require Python or a Python runtime.
+
+The current Cargo workspace contains:
+
+- `crates/core` — shared Rust logic, project data, parameter definitions and
+  configuration handling.
+- `crates/cli` — the separate `ntparser-cli` executable and command-line
+  interface.
+
+A native GUI target is planned but has not yet been added to the workspace.
+When implemented, it must remain a separate build target from the CLI.
+
+## Shared project principles
+
+- **Rust-native application.** Do not introduce a Python runtime or a Python
+  wrapper as a dependency of the delivered native application. Prefer
+  established Rust libraries where they meet the requirements.
+- **Preserve behaviour deliberately.** Inspect the legacy implementation and
+  its real inputs and outputs. Preserve useful, relied-upon behaviour, but do
+  not reproduce weak algorithms, accidental bugs or arbitrary implementation
+  details just because they exist in Python.
+- **Deterministic foundations.** If a result can be established reliably by
+  ordinary code, establish it deterministically. File discovery, parsing,
+  validation, calculations, freshness checks, format conversion, provenance,
+  budgets and workflow control must not depend on AI.
+- **Separation of concerns.** Keep project data, metadata, image processing,
+  audio analysis, network services, task execution, CLI and GUI responsibilities
+  behind explicit interfaces.
+- **Responsive interface.** Never block the GUI thread with network requests,
+  parsing, image processing, database work or long-running file operations.
+- **Observable tasks.** Every active task must expose its stage and current
+  operation, liveness heartbeat, optional numeric progress, cancellation
+  status and structured result or error.
+- **Bounded concurrency.** Parallelise independent work where it helps, but
+  bound worker counts and resource use. Do not introduce a global filesystem
+  lock merely to simplify task coordination.
+- **File-level atomicity.** Each destination file has one logical owner for its
+  complete update. Prepare the full replacement in a temporary file and
+  finalize it atomically where the platform permits. Independent destinations
+  may be processed concurrently.
+- **Bounded memory.** Stream large media and metadata payloads in chunks when
+  full buffering does not materially improve correctness or performance.
+- **Project compatibility.** Existing JSON project files are first-class,
+  editable user documents. Do not replace the canonical project format with a
+  database without a demonstrated requirement.
+- **Verifiable behaviour.** Add focused unit, integration and regression tests
+  for bug fixes and changes to persistent formats or observable behaviour.
 
 ## Architecture decisions
 
 The current decisions and open implementation questions are documented in:
 
-- docs/architecture/overview.md
-- docs/architecture/task-execution.md
-- docs/architecture/project-format.md
+- [Rust architecture](docs/architecture/overview.md)
+- [Task execution](docs/architecture/task-execution.md)
+- [Project format](docs/architecture/project-format.md)
+- [Legacy behaviour inventory](docs/architecture/python-behavior-inventory.md)
 
-These documents describe target behavior. They do not imply that the Rust
-implementation or GUI framework already exists.
+These pages describe the intended architecture as well as implemented
+components. They must clearly distinguish the two.
 
 ### GUI and CLI
 
-GUI and CLI are separate build targets. Do not use Windows console attachment
-or allocation tricks to make one windowed binary behave as both. Select the GUI
-framework only after prototypes have been compared for docking, detachable
-panels, multiple monitors, graph editing and the intended professional
-workflow.
+GUI and CLI are separate build targets. Do not use Windows `AttachConsole`,
+`AllocConsole` or equivalent runtime tricks to make one windowed binary behave
+as both a GUI and a CLI application.
+
+The CLI is the first native executable target. Select a GUI framework only
+after prototypes have been compared against the actual application needs:
+docking, detachable panels across multiple monitors, responsive graph editing,
+typed module connections and a possible rack-style workspace. Do not select a
+framework merely because another project uses it.
 
 ### Modules and tasks
 
-Modules communicate through typed data ports named IN, OUT and AUX.
-Task lifecycle, heartbeat, progress, cancellation and errors belong to a
-separate control/telemetry plane.
+Processing modules are independent units. They communicate through typed data
+ports named `IN`, `OUT` and `AUX`; they are not restricted to a single
+linear pipeline.
+
+Task control is a separate plane. The task supervisor and task context report
+liveness, current stage, optional progress, cancellation requests and terminal
+results. Heartbeats must not be confused with numeric progress.
+
+A timeout means that the caller stopped waiting or that a liveness condition
+was violated; it does not, by itself, prove that a worker has stopped. Do not
+report a task as completed, failed or cancelled until the worker has actually
+reached that terminal state. Use cooperative cancellation checkpoints for
+threads. Use process isolation only when hard termination is genuinely
+required.
 
 ### Filesystem operations
 
-Parallel writes to different files are allowed and should use a bounded worker
-pool. A task that updates one destination must prepare the required data,
-write a complete temporary result, and finalize it as one logical operation.
-A failed or cancelled write must not expose a half-written destination.
-Metadata replacement must preserve the original until the replacement is
-complete. JPEG processing must stream the unchanged tail in chunks.
+- Parallel writes to different destination files are allowed and encouraged
+  where appropriate. Use a bounded worker pool.
+- Each destination must have one logical owner for the complete update. Do not
+  split a multi-step update of the same destination across unrelated tasks.
+- A task may process multiple files in parallel, provided each file's update
+  remains internally coherent.
+- Keep the original destination intact while preparing a replacement. Write to
+  a temporary file in a suitable location and replace the destination only
+  after the new content is complete.
+- On failure or cancellation, do not expose a partially written destination.
+  Preserve or restore the original file.
+- Account for source and destination paths that are identical. Do not truncate
+  or remove a source before its replacement is safely prepared.
+- For JPEG metadata operations, construct the replacement header and stream
+  the unchanged image tail in chunks rather than loading the whole image into
+  memory.
 
 ### Existing data and settings
 
-- Keep the existing structure JSON format and the meaning of parsed.
-- Preserve the ztx Base64/Zlib/UTF-8 document encoding.
-- Port the UAO parameter-class automaton rather than replacing it with a
-  plain collection of unrelated default values.
-- Preserve configuration validation, recovery from backup, backup creation
-  before changed settings are written, and safe log rotation.
+- Keep the legacy project JSON format, including its
+  `###NTPARSER-STRUCTURE###` first-line marker.
+- Preserve the `ztx:` document encoding: Base64, Zlib and UTF-8.
+- Treat `parsed = 1` as a protection against accidental reprocessing and
+  overwriting, not as an ordinary informational flag. An explicit user override
+  is required to bypass it.
+- Merging a new scan must be non-destructive by default: add new releases,
+  preserve existing data, do not delete entries merely because they were not
+  found in the latest scan, and do not overwrite protected releases.
+- Keep the editable project tree distinct from the physical filesystem. Moving
+  a node in the project must not implicitly move the underlying files.
+- Port the UAO parameter automaton, including defaults, allowed values,
+  display labels and action metadata. Do not flatten it into an unrelated
+  dictionary of default values.
+- Preserve configuration validation, default injection, backup creation before
+  changed settings are written, recovery from a valid backup and safe log
+  rotation. Project files and application settings are separate documents
+  with separate persistence rules.
 
 ### Metadata, images and audio
 
-- Implement the required EXIF, IPTC, XMP and ICC functionality in Rust, using
-  Exiv2 as the reference for behavior and format handling. Do not link the
-  old Python wrapper as a runtime component.
+- Implement the required EXIF, IPTC, XMP and ICC functionality in Rust. Use
+  Exiv2 as a behavioural and format reference; do not use the old Python
+  wrapper as a runtime component. Preserve required notices and licence
+  obligations when adapting source material.
 - Evaluate image decoders, encoders, colour management and resampling against
-  representative files. Preserve successful monochrome and alpha-utility
-  checks. Do not port the current automatic filter heuristics without evidence
-  that they improve output quality.
-- Keep audio analysis out of the initial migration core, but design it as a
-  future native ntparser subsystem that replaces external audio-check logs
-  with spectral quality assessment.
+  representative real files. Preserve validated monochrome and alpha-channel
+  checks. Do not port experimental automatic resampling heuristics without
+  evidence that they improve output quality.
+- Keep the standalone legacy audio analyser out of the initial core migration.
+  The long-term target is an optional native ntparser audio-analysis subsystem
+  that can analyse FLAC data in chunks and produce high-resolution spectral
+  assessments without first converting the entire source to WAV.
 
-## Repository structure and workflow
+## Documentation policy and style
 
-Do not assume that the current Cargo workspace or its dependency list is a
-valid starting point: the existing manifest refers to missing crate
-directories and contains copied project metadata. Establish the actual crate
-layout as part of implementation, keeping each crate justified by a clear
-responsibility.
+- Public repository documentation, including `README.md`,
+  `CONTRIBUTING.md`, `AGENTS.md` and GitHub/GitLab pages, is written in
+  English.
+- Conceptual, architecture, implementation and protocol documentation under
+  `docs/` is written in Russian unless a page is explicitly intended for an
+  international audience.
+- Documentation describes the current implementation. Mark planned work as
+  planned; do not present proposals or historical plans as implemented
+  behaviour.
+- Use ATX headings (`#`, `##`, `###`) with a consistent hierarchy. Do not
+  skip heading levels.
+- Use hyphen bullets (`-`) for unordered lists and fenced code blocks with a
+  language identifier where applicable.
+- Wrap prose and list items for readable diffs, normally around 80–100
+  characters. Keep long URLs, commands and protocol payloads intact when
+  wrapping would make them harder to use.
+- Use inline code for paths, commands, symbols, configuration keys and literal
+  values.
+- Use Markdown tables as Markdown. Do not wrap a Markdown table in HTML
+  `<pre>` tags.
+- Keep links relative inside the repository. When adding, moving or removing a
+  documentation page, update the relevant index in `docs/README.md` or
+  `README.md`.
+- Keep contribution procedures and release policy in this file. Do not copy
+  agent procedures or release-policy text into conceptual documentation.
 
-The existing GitHub/GitLab workflows are not the project delivery baseline.
-The earlier Python release process used PyBuilder. Build, test and release
-automation should be designed around the real Rust targets after those targets
-exist; workflow cleanup is not a prerequisite for core implementation.
+## Getting started
 
-For code changes:
+A recent stable Rust toolchain that satisfies the `rust-version` in
+`Cargo.toml` is required.
 
-1. Inspect the old implementation and document the behavior to preserve.
-2. Implement one coherent component at a time.
-3. Add focused unit, integration and regression tests.
-4. Run formatting, tests and applicable builds locally.
-5. Review the diff for scope, compatibility and accidental dependencies.
-6. Report exactly which checks ran and which remain unavailable.
+```sh
+git clone https://github.com/usc-projects/ntparser.git
+cd ntparser
+cargo build --workspace --locked
+cargo test --workspace --locked
+```
+
+The current workspace contains the core and CLI targets. The native GUI target
+will be added separately when its framework and architecture have been
+validated.
+
+## Development and verification workflow
+
+1. Identify the requested behaviour and inspect the relevant legacy
+   implementation, Rust code and documentation.
+2. Check the active branch and working tree. Preserve unrelated changes.
+3. Make one coherent change at a time. When work depends on an open pull
+   request, continue on its feature branch or create an explicitly stacked
+   branch from it. Do not create independent sibling branches with overlapping
+   changes and leave their integration ambiguous.
+4. Add or update tests and documentation for the affected behaviour.
+5. Run the applicable checks from the repository root:
+
+   ```sh
+   cargo fmt --all --check
+   cargo clippy --workspace --all-targets --locked -- -D warnings
+   cargo test --workspace --locked
+   cargo build --release --workspace --locked
+   ```
+
+6. Review the complete diff for scope, compatibility, data loss, accidental
+   dependencies and incorrect claims about unfinished functionality.
+7. Verify the CLI and every affected build target. Once the GUI target exists,
+   verify it separately from the CLI.
+8. Open or update a pull request against the intended base branch. For a
+   stacked pull request, state the parent branch and merge order explicitly.
+9. Check results for the exact final commit. Report checks that ran, checks
+   that failed, and checks that were unavailable. Never describe pending,
+   skipped or unexecuted checks as successful.
+
+These commands are the local verification baseline. Existing CI workflows may
+be incomplete during the migration; their presence alone is not evidence that
+all release targets are correctly built or tested.
+
+## Contributor attribution
+
+Every human contributor and every AI model whose work is included in the
+project must be credited in the `## Authors` section of `README.md`. Add or
+update the attribution in the same change, before the contribution is merged.
+This applies to code, tests, documentation, translations, design and other
+accepted project work.
+
+Use the format already used in `README.md`: a concise role or contribution,
+followed by an em dash and the contributor's name:
+
+- **<Role or contribution>** — <Public author name>.
+- **<Role or contribution>** — <Model name> (<Provider>) (for AI agents).
+
+For AI-assisted contributions, identify the actual model that produced the
+included work, not merely the IDE, agent framework or tool used to invoke it.
+Use the model name and version, plus its provider when known; do not replace
+that information with a generic label such as "AI agent". Human contributors
+should use the public name they choose to be credited by.
+
+Describe contributions accurately and specifically. Preserve existing
+attributions; add a new entry for a distinct role rather than replacing or
+removing earlier contributors. Contributors who share a role may be listed
+together on one line when that remains clear.
+
+## Changelog policy
+
+`CHANGELOG.md` is the user-facing release history, not a development diary.
+It follows the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
+
+- Do not create an `Unreleased` section. Record user-visible changes directly
+  under the version stored in `VERSION`.
+- The first version heading must match `VERSION` exactly and use this form:
+  `## [MAJOR.MINOR.REVISION.BUILD] - YYYY-MM-DD`.
+- Add a new version section at the top when the application version changes.
+  Preserve all previous version identifiers, dates and historical entries.
+- Use only these categories, and include a category only when it has entries:
+  - `Added` — new user-facing functionality.
+  - `Changed` — changes to existing user-facing behaviour or interface.
+  - `Fixed` — user-visible bug fixes.
+  - `Removed` — removed user-facing functionality.
+  - `Security` — user-relevant security fixes or changes.
+- Keep entries concise and user-facing. Each bullet describes one logical
+  change and its observable effect.
+- Include changes to functionality, behaviour, interface, compatibility,
+  installation or documented usage.
+- Exclude internal refactoring, tests, test counts, dependency maintenance,
+  CI/workflow changes and agent activity unless they affect users.
+- Do not add a bullet merely to report a version bump.
+- Do not invent changes. Preserve historical release notes when translating
+  or restructuring them; do not rewrite old version identifiers to retrofit
+  later versioning rules.
+- Keep the current version section complete and suitable for release notes.
+
+Documentation-only and workflow-only changes do not need a changelog entry.
 
 ## Versioning
 
-Use the established four-component format:
+ntparser uses the established four-component format:
 
-MAJOR.MINOR.REVISION.BUILD
+`MAJOR.MINOR.REVISION.BUILD`
 
-The Rust migration must follow the same versioning rules used by the related
-projects; do not create a separate ntparser scheme.
+The top-level `VERSION` file is authoritative for the complete version.
+Cargo accepts three SemVer components, so `Cargo.toml` stores
+`MAJOR.MINOR.REVISION`. Build tooling injects the full four-component value
+into the Rust application.
 
-- MAJOR changes deliberately and resets MINOR and REVISION to zero.
-- MINOR advances for significant user-facing functionality and resets
-  REVISION to zero.
-- REVISION advances for ordinary application-code changes.
-- MINOR and REVISION carry at 99.
-- BUILD increases with ordinary code and feature changes and never resets.
-  A deliberate manual major bump preserves the current build counter.
+- **MAJOR** advances only for a deliberate major-version decision. Reset
+  `MINOR` and `REVISION` to zero.
+- **MINOR** advances for significant user-visible functionality. Reset
+  `REVISION` to zero.
+- **REVISION** advances for ordinary application-code changes. When it exceeds
+  99, carry into `MINOR` and reset it to zero.
+- **BUILD** is an increasing build counter. It advances for ordinary code
+  changes and feature bumps, is not reset by automatic `MINOR` or
+  `REVISION` carries, and is preserved by a deliberate manual major bump.
 
-For the Rust application, the full version belongs in the top-level VERSION
-file; Cargo's package version contains the first three components. The shared
-version helper/build tooling should implement the rules and keep binary
-metadata, CLI output, manifests and release notes consistent. The lowercase
-version file remains for the legacy Python build until that implementation is
-retired.
+Use the version implementation in `crates/core/src/version.rs` as the
+executable definition of supported parsing and bump behaviour. Do not invent a
+version by editing only one of the version references.
 
-Documentation-only changes do not advance the application version. Preserve
-historical version entries and tags.
+Changes limited to documentation, tests or CI/workflow configuration do not
+advance the application version. Re-running a build or workflow for the same
+source does not advance it either.
 
-## Documentation and changelog
+Whenever the application version changes, keep these references synchronized:
 
-- Keep this contribution guide and AGENTS.md focused on repository policy.
-- Put architecture and implementation documentation under docs/architecture/.
-- Keep conceptual architecture documentation in Russian, matching the
-  project's working language; user-facing docs may use Russian as well.
-- Label proposals and planned behavior clearly. Do not describe plans as
-  implemented features.
-- Preserve the established historical changelog format. Add entries for
-  user-visible behavior changes when the application code changes; no entry is
-  required for documentation-only work.
+- `VERSION` — full four-component version.
+- `[workspace.package].version` in `Cargo.toml` — first three components.
+- `Cargo.lock` — every local workspace package entry must use the same
+  three-component Cargo version.
+- `README.md` version badge — full four-component version.
+- First version section in `CHANGELOG.md` — full four-component version.
+- Git tag, when publishing — `v<VERSION>`.
+
+After changing `[workspace.package].version`, refresh the lockfile from the
+repository root with:
+
+```sh
+cargo check --workspace
+```
+
+Run this command without `--locked` so Cargo can update local workspace
+package entries in `Cargo.lock`. Inspect and commit the resulting lockfile
+change. Then verify the result with the normal `--locked` checks.
+
+Preserve historical tags and version identifiers. Never retroactively change
+versions associated with an existing release.
+
+## Build and release process
+
+A release must be built from the exact commit and version intended for
+publication. The repository's workflow files are automation, not a substitute
+for local validation or review.
+
+- Run formatting, Clippy, tests and release builds for the current workspace.
+- Once additional targets exist, build and verify each target independently.
+  A failure in one optional package must not hide the result of another
+  package.
+- Confirm that the full version in `VERSION`, Cargo's three-component
+  version, the changelog heading and the release tag agree.
+- Inspect the generated binaries and release archives on each supported
+  platform before publication.
+- Do not create a release tag for documentation-only changes.
+- Do not report a release as complete while a required build, test or package
+  validation is pending or has failed.
+- Do not treat a renamed or partially adapted workflow as proof that the
+  native GUI, CLI or platform packages are implemented.
+
+The final supported platforms, architectures, executable names and archive
+formats must be documented here and in `README.md` once those release targets
+have been implemented and validated.
+
+## License
+
+By contributing, you agree that your contributions are licensed under
+GPL-3.0-or-later.
