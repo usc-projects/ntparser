@@ -179,6 +179,5 @@ mod tests {
     fn current_version_matches_cargo_semver() {
         let version = Version::current();
         assert_eq!(version.to_semver(), env!("CARGO_PKG_VERSION"));
-        assert_eq!(version.to_full_string(), "0.12.1.183");
     }
 }

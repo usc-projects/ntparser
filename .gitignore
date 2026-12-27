@@ -1,15 +1,51 @@
-*.pyc
+# Python
 __pycache__/
+*.py[cow]
 *.pyo
 *.pyd
-.Python
+*$py.class
 *.so
-*.egg-info/
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
 .eggs/
+*.egg-info/
+*.egg
+.installed.cfg
+*.egg
+MANIFEST
+pip-log.txt
+pip-delete-this-directory.txt
+.tox/
+.coverage
+htmlcov/
+.pytest_cache/
+.hypothesis/
+.pytype/
+mypy_cache/
+venv/
+ENV/
+env/
+.venv/
 *.log
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
 .DS_Store
 Thumbs.db
-/config/
-*.log
-.env
+
+# Rust
 /target/
+
+# Environment
+.env
+config/
