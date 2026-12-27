@@ -4,9 +4,19 @@
 //! version contract. GUI and CLI frontends must use these shared operations
 //! rather than maintaining separate project parsers.
 
+pub mod config_store;
+pub mod params;
 pub mod project;
 pub mod version;
 pub mod ztx;
+
+pub use config_store::{
+    ConfigLoadReport, ConfigLoadSource, ConfigSaveReport, ConfigStore, ConfigStoreError,
+};
+pub use params::{
+    factory_config, factory_defaults, inject_missing, ParameterAction, ParameterChoice,
+    ParameterNode, ParameterSchema, ParameterSchemaError, ParameterValue,
+};
 
 pub use project::{MergeOptions, MergeReport, ProjectDocument, ProjectError, ProjectPath, ProjectSummary};
 pub use version::Version;
