@@ -3,7 +3,7 @@
 use serde_json::{Map, Value};
 use std::collections::HashSet;
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use tempfile::NamedTempFile;
 use thiserror::Error;
@@ -114,7 +114,10 @@ pub struct ProjectDocument {
 
 impl ProjectDocument {
     pub fn new(value: Value) -> Result<Self, ProjectError> {
-        let root = value.as_object().cloned().ok_or(ProjectError::InvalidRoot)?;
+        let root = value
+            .as_object()
+            .cloned()
+            .ok_or(ProjectError::InvalidRoot)?;
         Ok(Self { root })
     }
 
@@ -135,7 +138,7 @@ impl ProjectDocument {
     pub fn from_reader<R: BufRead>(mut reader: R) -> Result<Self, ProjectError> {
         let mut marker = String::new();
         reader.read_line(&mut marker)?;
-        let marker = marker.trim_end_matches(|character| character == '\r' || character == '\n');
+        let marker = marker.trim_end_matches(['\r', '\n']);
 
         if marker != STRUCTURE_MARKER {
             return Err(ProjectError::InvalidHeader {
@@ -191,11 +194,7 @@ impl ProjectDocument {
 
     /// Merge a fresh scan into this project without silently replacing
     /// existing releases or deleting nodes absent from the current scan.
-    pub fn merge_scan(
-        &mut self,
-        scan: &ProjectDocument,
-        options: &MergeOptions,
-    ) -> MergeReport {
+    pub fn merge_scan(&mut self, scan: &ProjectDocument, options: &MergeOptions) -> MergeReport {
         let mut report = MergeReport::default();
         let mut destination = std::mem::take(&mut self.root);
 
@@ -250,13 +249,7 @@ fn merge_object(
         path.push(key.clone());
 
         if let Some(destination_value) = destination.get_mut(key) {
-            merge_value(
-                destination_value,
-                incoming_value,
-                path,
-                options,
-                report,
-            );
+            merge_value(destination_value, incoming_value, path, options, report);
         } else {
             collect_release_paths(incoming_value, path, &mut report.added_releases);
             destination.insert(key.clone(), incoming_value.clone());
@@ -294,13 +287,7 @@ fn merge_value(
     if let (Some(destination_object), Some(incoming_object)) =
         (destination.as_object_mut(), incoming.as_object())
     {
-        merge_object(
-            destination_object,
-            incoming_object,
-            path,
-            options,
-            report,
-        );
+        merge_object(destination_object, incoming_object, path, options, report);
     }
 }
 
@@ -402,7 +389,9 @@ mod tests {
             .expect("legacy project should parse");
 
         let mut encoded = Vec::new();
-        parsed.write_to(&mut encoded).expect("project should serialize");
+        parsed
+            .write_to(&mut encoded)
+            .expect("project should serialize");
 
         let reparsed = ProjectDocument::from_reader(Cursor::new(encoded))
             .expect("serialized project should parse again");
@@ -481,7 +470,9 @@ mod tests {
         }));
 
         let mut options = MergeOptions::default();
-        options.update_existing.insert(ProjectPath::new(["Collection", "Existing"]));
+        options
+            .update_existing
+            .insert(ProjectPath::new(["Collection", "Existing"]));
 
         let report = existing.merge_scan(&scanned, &options);
 
@@ -562,7 +553,9 @@ mod tests {
         fs::write(&path, "previous contents").expect("old file should be created");
         let document = project(json!({"Release": release("Saved", true)}));
 
-        document.save_atomic(&path).expect("atomic save should work");
+        document
+            .save_atomic(&path)
+            .expect("atomic save should work");
         let loaded = ProjectDocument::from_path(&path).expect("saved project should load");
 
         assert_eq!(loaded, document);
