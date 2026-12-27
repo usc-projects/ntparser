@@ -7,6 +7,7 @@
 //! This module preserves those roles without tying the schema to a GUI toolkit.
 
 use serde_json::{Map, Value};
+use std::fmt;
 use thiserror::Error;
 
 /// Declarative metadata for a choice that may trigger an action in the frontend.
@@ -151,6 +152,15 @@ impl ParameterNode {
     }
 }
 
+impl fmt::Display for ParameterNode {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.default_key() {
+            Some(default) => formatter.write_str(default),
+            None => Ok(()),
+        }
+    }
+}
+
 impl ParameterSchema {
     pub fn from_value(value: &Value) -> Result<Self, ParameterSchemaError> {
         Ok(Self {
@@ -177,32 +187,24 @@ impl ParameterSchema {
             .as_object_mut()
             .ok_or(ParameterSchemaError::InvalidDefaultsRoot)?;
 
-        let default_radios = Value::Object(self.groups.default_values());
-        let Some(radios_value) = root.get_mut("radios") else {
-            root.insert("radios".to_owned(), default_radios);
-            return Ok(());
-        };
+        let default_radios = self.groups.default_values();
+        let radios_value = root.remove("radios");
 
-        let Some(radios) = radios_value.as_object() else {
-            *radios_value = default_radios;
-            return Ok(());
-        };
-
-        let mut validated = Map::new();
-        for (group, raw_value) in radios {
-            let Some(value) = raw_value.as_str() else {
-                if let Some(default) = self.validate(group, "") {
-                    validated.insert(group.clone(), Value::String(default));
+        let validated = match radios_value {
+            Some(Value::Object(radios)) => {
+                let mut validated = Map::new();
+                for (group, raw_value) in radios {
+                    let value = raw_value.as_str().unwrap_or("");
+                    if let Some(value) = self.validate(&group, value) {
+                        validated.insert(group, Value::String(value));
+                    }
                 }
-                continue;
-            };
-
-            if let Some(value) = self.validate(group, value) {
-                validated.insert(group.clone(), Value::String(value));
+                validated
             }
-        }
+            Some(_) | None => default_radios,
+        };
 
-        *radios_value = Value::Object(validated);
+        root.insert("radios".to_owned(), Value::Object(validated));
         Ok(())
     }
 }
@@ -301,8 +303,9 @@ mod tests {
         };
 
         let keys: Vec<_> = node.iter().collect();
-        assert_eq!(keys, ["500px", "600px", "700px", "800px", "source", "custom"]);
+        assert_eq!(keys, vec!["500px", "600px", "700px", "800px", "source", "custom"]);
         assert_eq!(node.default_key(), Some("500px"));
+        assert_eq!(node.to_string(), "500px");
         assert_eq!(node.len(), 6);
         assert_eq!(node.get_items().count(), 6);
     }
@@ -333,7 +336,7 @@ mod tests {
         assert_eq!(custom.label, "Custom <r:structure_savepath:custom_path>");
         let action = custom.action.as_ref().expect("custom path has an action");
         assert_eq!(action.callback, "on_saveto");
-        assert_eq!(action.arguments, [json!("structure"), json!(true)]);
+        assert_eq!(action.arguments, vec![json!("structure"), json!(true)]);
     }
 
     #[test]
