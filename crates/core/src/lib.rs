@@ -25,7 +25,7 @@ pub use project::{
     MergeOptions, MergeReport, ProjectDocument, ProjectError, ProjectPath, ProjectSummary,
 };
 pub use task::{
-    Heartbeat, HeartbeatReceiver, HeartbeatSender, TaskCancelMode, TaskConfig, TaskHandle,
-    TaskId, TaskOptions, TaskResult, TaskStage, TaskState,
+    Heartbeat, HeartbeatReceiver, HeartbeatSender, TaskCancelMode, TaskConfig, TaskHandle, TaskId,
+    TaskOptions, TaskResult, TaskStage, TaskState,
 };
 pub use version::Version;

@@ -1,7 +1,7 @@
 //! Structured task results and errors.
 
-use super::TaskStage;
 use super::error_handling::TaskError;
+use super::TaskStage;
 
 /// Result of a task execution.
 #[derive(Debug)]

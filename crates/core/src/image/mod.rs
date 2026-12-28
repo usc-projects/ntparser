@@ -6,5 +6,5 @@
 mod format;
 mod profile;
 
-pub use format::{ImageFormat, ImageProperties, ColorMode, Transparency};
-pub use profile::{ICCProfile, ColorProfileError};
+pub use format::{ColorMode, ImageFormat, ImageProperties, Transparency};
+pub use profile::{ColorProfileError, ICCProfile};

@@ -64,12 +64,18 @@ impl ImageFormat {
 
     /// Check if this format supports animation.
     pub fn is_animated(&self) -> bool {
-        matches!(self, ImageFormat::Gif | ImageFormat::WebP | ImageFormat::Tiff)
+        matches!(
+            self,
+            ImageFormat::Gif | ImageFormat::WebP | ImageFormat::Tiff
+        )
     }
 
     /// Check if this format can have alpha channel.
     pub fn has_alpha(&self) -> bool {
-        matches!(self, ImageFormat::Png | ImageFormat::WebP | ImageFormat::Gif | ImageFormat::Tiff)
+        matches!(
+            self,
+            ImageFormat::Png | ImageFormat::WebP | ImageFormat::Gif | ImageFormat::Tiff
+        )
     }
 
     /// Check if this format supports 16-bit depth.
@@ -159,8 +165,10 @@ pub struct ImageProperties {
 impl ImageProperties {
     /// Check if the image is effectively monochrome (all pixels are grayscale).
     pub fn is_monochrome(&self) -> bool {
-        matches!(self.color_mode, ColorMode::Grayscale | ColorMode::GrayscaleAlpha)
-            && self.bit_depth <= 8
+        matches!(
+            self.color_mode,
+            ColorMode::Grayscale | ColorMode::GrayscaleAlpha
+        ) && self.bit_depth <= 8
     }
 
     /// Check if the image has useful alpha channel data.
@@ -171,7 +179,10 @@ impl ImageProperties {
 
     /// Check if this is a lossless format.
     pub fn is_lossless(&self) -> bool {
-        matches!(self.format, ImageFormat::Png | ImageFormat::Gif | ImageFormat::Tiff)
+        matches!(
+            self.format,
+            ImageFormat::Png | ImageFormat::Gif | ImageFormat::Tiff
+        )
     }
 
     /// Get the total number of pixels.

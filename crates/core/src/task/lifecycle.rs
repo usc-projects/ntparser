@@ -33,12 +33,18 @@ impl TaskState {
 
     /// Returns true if the task is still running or pending.
     pub fn is_active(&self) -> bool {
-        matches!(self, TaskState::Pending | TaskState::Running | TaskState::Completing)
+        matches!(
+            self,
+            TaskState::Pending | TaskState::Running | TaskState::Completing
+        )
     }
 
     /// Returns true if the task can be cancelled.
     pub fn can_cancel(&self) -> bool {
-        matches!(self, TaskState::Pending | TaskState::Running | TaskState::Completing)
+        matches!(
+            self,
+            TaskState::Pending | TaskState::Running | TaskState::Completing
+        )
     }
 }
 

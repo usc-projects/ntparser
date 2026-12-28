@@ -89,6 +89,13 @@ impl From<TaskError> for (String, Option<String>) {
     fn from(err: TaskError) -> Self {
         let kind = err.kind();
         let message = err.to_string();
-        (kind.to_string(), if message.is_empty() { None } else { Some(message) })
+        (
+            kind.to_string(),
+            if message.is_empty() {
+                None
+            } else {
+                Some(message)
+            },
+        )
     }
 }

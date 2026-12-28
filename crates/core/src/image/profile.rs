@@ -90,7 +90,11 @@ impl fmt::Display for ColorProfileError {
             ColorProfileError::InvalidProfile(msg) => write!(f, "Invalid ICC profile: {}", msg),
             ColorProfileError::NoProfile => write!(f, "No ICC profile found in image"),
             ColorProfileError::SizeMismatch { expected, actual } => {
-                write!(f, "Profile size mismatch: expected {}, got {}", expected, actual)
+                write!(
+                    f,
+                    "Profile size mismatch: expected {}, got {}",
+                    expected, actual
+                )
             }
         }
     }

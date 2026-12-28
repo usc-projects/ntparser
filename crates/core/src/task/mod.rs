@@ -4,16 +4,16 @@
 //! with heartbeat, progress tracking, cancellation, and structured results.
 
 mod error_handling;
-mod heartbeat;
-mod result_types;
-mod lifecycle;
 mod handle;
+mod heartbeat;
+mod lifecycle;
+mod result_types;
 
 pub use error_handling::{TaskError, TaskErrorKind};
-pub use heartbeat::{Heartbeat, HeartbeatSender, HeartbeatReceiver};
+pub use handle::{TaskConfig, TaskHandle, TaskId, TaskOptions};
+pub use heartbeat::{Heartbeat, HeartbeatReceiver, HeartbeatSender};
+pub use lifecycle::{TaskCancelMode, TaskStage, TaskState};
 pub use result_types::TaskResult;
-pub use lifecycle::{TaskState, TaskStage, TaskCancelMode};
-pub use handle::{TaskId, TaskHandle, TaskOptions, TaskConfig};
 
 use std::time::Duration;
 
