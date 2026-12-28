@@ -137,7 +137,10 @@ historical version entries and tags.
 
 ## Documentation and changelog
 
-- Keep this contribution guide and AGENTS.md focused on repository policy.
+- Keep project and repository policy in this guide. Reserve `AGENTS.md` for
+  general automated-agent instructions that apply independently of ntparser;
+  do not put project-specific architecture, implementation, workflow,
+  versioning or release rules there.
 - Put architecture and implementation documentation under docs/architecture/.
 - Keep conceptual architecture documentation in Russian, matching the
   project's working language; user-facing docs may use Russian as well.
