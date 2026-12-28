@@ -4,7 +4,7 @@
 
 **A native Rust application for collecting, analysing and preparing music-release and discography materials.**
 
-![Version](https://img.shields.io/badge/version-0.12.0.185-blue.svg)
+![Version](https://img.shields.io/badge/version-0.13.0.185-blue.svg)
 [![License: GPL v3 or later](https://img.shields.io/badge/License-GPLv3%2B-blue.svg)](LICENSE)
 
 </div>

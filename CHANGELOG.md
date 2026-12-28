@@ -5,7 +5,7 @@ ordered from newest to oldest and use the categories defined by
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Historical version
 identifiers and release dates are retained.
 
-## [0.12.0.185] - 2026-12-27
+## [0.13.0.185] - 2026-12-27
 
 ### Added
 

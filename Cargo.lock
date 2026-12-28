@@ -136,14 +136,14 @@ dependencies = [
 
 [[package]]
 name = "ntparser-cli"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "ntparser-core",
 ]
 
 [[package]]
 name = "ntparser-core"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "base64",
  "flate2",
