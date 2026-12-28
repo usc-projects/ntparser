@@ -341,35 +341,40 @@ ntparser uses the established four-component format:
 
 `MAJOR.MINOR.REVISION.BUILD`
 
-The top-level `VERSION` file is authoritative for the complete version.
-Cargo accepts three SemVer components, so `Cargo.toml` stores
-`MAJOR.MINOR.REVISION`. Build tooling injects the full four-component value
-into the Rust application.
+- **MAJOR** has no fixed upper limit. Advance it for a deliberate major-version
+  decision or when `MINOR` would overflow past 99. Reset `MINOR` and
+  `REVISION` to 0.
+- **MINOR** ranges from 0 to 99. Advance it for significant user-visible
+  functionality, or when `REVISION` would overflow past 99. Reset
+  `REVISION` to 0.
+- **REVISION** ranges from 0 to 99. Advance it for an ordinary application-code
+  change. When it would exceed 99, carry into `MINOR` and reset it to 0.
+- **BUILD** is an ever-increasing counter. Ordinary code changes and feature
+  bumps advance it by one; it never resets on a `MINOR` or automatic `MAJOR`
+  carry. A deliberate manual major bump follows `Version::bump_major` and keeps
+  the current build component. The version helper in
+  `crates/core/src/version.rs` is the executable definition of these rules.
 
-- **MAJOR** advances only for a deliberate major-version decision. Reset
-  `MINOR` and `REVISION` to zero.
-- **MINOR** advances for significant user-visible functionality. Reset
-  `REVISION` to zero.
-- **REVISION** advances for ordinary application-code changes. When it exceeds
-  99, carry into `MINOR` and reset it to zero.
-- **BUILD** is an increasing build counter. It advances for ordinary code
-  changes and feature bumps, is not reset by automatic `MINOR` or
-  `REVISION` carries, and is preserved by a deliberate manual major bump.
+Examples:
 
-Use the version implementation in `crates/core/src/version.rs` as the
-executable definition of supported parsing and bump behaviour. Do not invent a
-version by editing only one of the version references.
+| Change from | Change type | New version |
+|---|---|---|
+| `0.2.2.44` | Ordinary application-code change | `0.2.3.45` |
+| `0.2.3.45` | Another ordinary application-code change | `0.2.4.46` |
+| `0.2.4.46` | Significant user-visible feature | `0.3.0.47` |
+| `0.2.99.99` | Ordinary change; revision carries | `0.3.0.100` |
+| `0.99.5.100` | Feature change; minor carries | `1.0.0.101` |
 
 Changes limited to documentation, tests or CI/workflow configuration do not
-advance the application version. Re-running a build or workflow for the same
-source does not advance it either.
+advance the application version. A repeated build or workflow rerun for the
+same source does not advance it either.
 
 Whenever the application version changes, keep these references synchronized:
 
 - `VERSION` — full four-component version.
 - `[workspace.package].version` in `Cargo.toml` — first three components.
-- `Cargo.lock` — every local workspace package entry must use the same
-  three-component Cargo version.
+- `Cargo.lock` — the `freecamp-core`, `freecamp-cli` and `freecamp`
+  workspace package entries must all use the same first three components.
 - `README.md` version badge — full four-component version.
 - First version section in `CHANGELOG.md` — full four-component version.
 - Git tag, when publishing — `v<VERSION>`.
@@ -377,15 +382,20 @@ Whenever the application version changes, keep these references synchronized:
 After changing `[workspace.package].version`, refresh the lockfile from the
 repository root with:
 
-```sh
+```powershell
 cargo check --workspace
 ```
 
-Run this command without `--locked` so Cargo can update local workspace
-package entries in `Cargo.lock`. Inspect and commit the resulting lockfile
-change. Then verify the result with the normal `--locked` checks.
+Run this command without `--locked` so Cargo can update the workspace package
+entries in `Cargo.lock`. Inspect all three local package entries and commit
+the resulting lockfile change. Do not leave this update to CI: each job starts
+from a fresh checkout, so a lockfile corrected only in one job is not available
+to the other jobs. Then verify the result with the normal `--locked` checks.
 
-Preserve historical tags and version identifiers. Never retroactively change
+Package filename examples in `README.md` use the literal `<version>`
+placeholder; they do not need to be edited for every release.
+
+Preserve historical tags and version headings. Never retroactively change
 versions associated with an existing release.
 
 ## Build and release process
