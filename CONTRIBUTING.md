@@ -179,6 +179,24 @@ required.
   that can analyse FLAC data in chunks and produce high-resolution spectral
   assessments without first converting the entire source to WAV.
 
+
+## Branding and visual assets
+
+The canonical vector brand assets are:
+
+- `assets/icons/ntparser.svg` — primary ntparser logo; use it in the README
+  product header and other general application identity contexts.
+- `assets/icons/ntparser-cli.svg` — key-mark variant for the CLI; use it in
+  the README CLI section and CLI-specific presentation contexts.
+
+The original `assets/icons/ntparser.png` and `assets/icons/launcher.png`
+files are retained as source/reference assets. Do not remove, replace, rename,
+redraw or silently omit the vector logos, source images or their README
+placements. Branding changes require an explicit maintainer request. Do not
+substitute generic icons or unrelated artwork. If a requested change requires
+editing a logo, preserve the existing mark and update the vector source rather
+than replacing it with a newly invented design.
+
 ## Documentation policy and style
 
 - Public repository documentation, including `README.md`,

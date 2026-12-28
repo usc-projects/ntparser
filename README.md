@@ -2,6 +2,8 @@
 
 # ntparser
 
+<img src="assets/icons/ntparser.svg" alt="ntparser logo" width="120">
+
 **A native Rust application for collecting, analysing and preparing music-release and discography materials.**
 
 ![Version](https://img.shields.io/badge/version-0.13.0.185-blue.svg)
@@ -113,6 +115,8 @@ after it has been built and tested on that target.
 
 ### CLI
 
+<img src="assets/icons/ntparser-cli.svg" alt="ntparser CLI key logo" width="72">
+
 Run the CLI from the repository root:
 
 ```sh
@@ -170,10 +174,11 @@ Contributors should be credited for accepted work in accordance with the
 
 ## Icons
 
-The repository includes application icon assets under `assets/icons/` and
-legacy launcher icon resources. Preserve their existing files and provenance
-when changing the application branding. Any newly introduced third-party icon
-set or artwork must be accompanied by its source and licence attribution.
+The repository includes two vector brand assets under `assets/icons/`:
+`ntparser.svg` is the primary application logo and `ntparser-cli.svg` is the
+key-mark variant for the CLI. Their original PNG source files are retained
+alongside them. Preserve these assets and their README placements unless the
+maintainer explicitly requests a branding change.
 
 ## Legal and responsible use
 
