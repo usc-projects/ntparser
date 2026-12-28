@@ -1,74 +1,51 @@
 # Instructions for Coding Agents
 
-This repository is ntparser. The Python implementation is the behavioral
-reference during the Rust migration. Do not assume that the current Rust
-manifest, dependencies, CI workflows, or copied Freecamp material form a
-working ntparser implementation.
+This file contains instructions specifically for automated coding agents.
+Project-wide principles, contribution rules, verification commands, versioning,
+and changelog policy are defined in `CONTRIBUTING.md`. Follow that document;
+do not duplicate or redefine its rules here.
 
-## Before starting
+## Before starting work
 
-1. Read CONTRIBUTING.md.
-2. Read README.md and the relevant architecture documents under docs/.
-3. Inspect the current branch, working tree, recent commits, and target branch.
-4. Inspect the corresponding Python implementation before porting behavior.
-   Preserve observable behavior unless a change is explicitly intended.
-5. Treat ntanalyzer.py as out of the initial migration scope, but keep its
-   planned future integration as ntparser's own audio-quality subsystem in
-   mind.
+1. Read `CONTRIBUTING.md` before making changes.
+2. Read `README.md` to understand the product and its documented behaviour.
+3. Read only the documentation pages relevant to the assigned task.
+4. Inspect the repository state: current branch, working-tree changes, recent
+   commits, configured remotes, and the pull request target when applicable.
+   Do not guess branch or remote names.
+5. Preserve all pre-existing work. Do not discard, overwrite, reset, or reformat
+   unrelated changes.
 
-## Architecture constraints
+## While working
 
-- The GUI and CLI are separate build targets. Do not try to turn a windowed
-  executable into a console application with AttachConsole, AllocConsole, or
-  equivalent runtime subsystem tricks.
-- Keep the GUI responsive. Long-running work must execute outside the UI thread
-  and report structured events to the interface.
-- Keep task liveness separate from numeric progress. A timeout or missed
-  heartbeat is a diagnostic condition, not proof that a worker has stopped.
-  Never publish a terminal task state while that worker can still mutate files.
-- Cancellation is cooperative unless an operation is isolated in a process
-  that can safely be terminated. Do not pretend that arbitrary threads can be
-  forcibly and safely killed.
-- File ownership is per destination file, not a global filesystem lock.
-  Independent files and independent mechanisms may run concurrently. One
-  logical operation must own the complete update of a destination file and
-  finalize it atomically; do not split successive writes to the same file
-  among unrelated tasks.
-- Large files must be processed with bounded memory. For JPEG metadata
-  replacement, write the new header and stream the unchanged tail from the
-  original file in chunks.
-- Keep module data ports (IN, OUT, AUX) separate from task-control and
-  telemetry channels.
-- Preserve existing project JSON compatibility, including the
-  NTPARSER-STRUCTURE marker, ztx payload encoding, and the lock semantics of
-  parsed.
-- Study and preserve the defaults.py parameter automaton and the
-  configuration validation, integrity, backup, and rotation behavior before
-  replacing them.
-- The metadata subsystem is a Rust implementation of the required Exiv2
-  functionality, not a runtime dependency on Python, pyexiv2, or Exiv2.
-- Do not select a GUI framework merely because another project uses it.
-  Implement and compare focused prototypes before making that decision.
+- Keep changes within the requested scope. Do not introduce unrelated
+  refactoring, dependencies, features, or documentation changes.
+- Follow the shared project principles and policies in `CONTRIBUTING.md`.
+- Add or update tests for changed behaviour. Keep regression tests for defects
+  that have been fixed.
+- Update `CHANGELOG.md` and version metadata only as required by the task and
+  exactly as specified in `CONTRIBUTING.md`. Do not invent a separate
+  versioning or changelog convention.
+- Keep `README.md` user-facing. Do not put agent instructions, private
+  environment details, internal workflow notes, or development policy there.
+- Do not add an agent or model's name to authorship credits, contributor lists,
+  package metadata, or program information unless the maintainer explicitly
+  requests it. Do not alter existing authorship credits without that request.
 
-## Working rules
+## Git and release boundaries
 
-- Keep each change focused and preserve unrelated work.
-- Do not invent crate boundaries, dependencies, module APIs, or schema changes
-  before the relevant design and prototype work.
-- Add regression tests for preserved Python behavior and tests for new Rust
-  contracts.
-- Keep planned behavior clearly labelled as planned until implemented.
-- Update the changelog for user-visible application changes, not for
-  documentation-only or internal changes.
-- Do not spend time repairing placeholder CI or release workflows before the
-  Rust application has a real build and test structure.
-- Do not add agent/model credits or alter human authorship metadata unless the
-  maintainer explicitly requests it.
+- Work on the task branch or existing pull-request branch specified for the
+  task. Do not redirect changes to `master`.
+- Verify the actual remote and branch before pushing; never infer them from
+  their names or from the machine being used.
+- Do not force-push, merge a pull request, create a release tag, or publish a
+  release unless the maintainer explicitly requests that action.
 
-## Git and delivery
+## Verification and handoff
 
-- Work on a task branch. Do not commit directly to master.
-- Preserve existing work; do not reset or force-push.
-- Do not merge a pull request or publish a release unless explicitly requested.
-- Report the exact commit and the checks actually run. Never describe an
-  unrun, skipped, pending, or unavailable check as successful.
+- Run the applicable local checks listed in `CONTRIBUTING.md`.
+- Inspect GitHub Actions for the exact final commit being reported.
+- A skipped, cancelled, pending, or missing check is not a successful check.
+  Report each platform's result accurately.
+- In the final report, state what changed, the final commit SHA, the checks
+  actually run and their results, and anything that remains unverified.
