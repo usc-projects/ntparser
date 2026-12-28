@@ -18,9 +18,11 @@ contents and prepares structured material for publication. It is designed for
 single releases, multi-disc releases, collections and discographies.
 
 The repository is being migrated from an established Python application to a
-native Rust implementation. The Python code remains available as a behavioural
-reference until each required capability has been ported and validated. The
-native application is intended to run without Python or a Python runtime.
+native Rust implementation. Python modules are temporary behavioural references,
+not a permanent second implementation: each one is removed from the active tree
+once its complete Rust replacement has been validated. The final legacy source
+remains available in the last stable release archive. The native application is
+intended to run without Python or a Python runtime.
 
 ## Features
 
@@ -50,7 +52,7 @@ initial capabilities are described under [Status](#status).
 
 ## Status
 
-The repository version is **0.12.0.185**. The last stable legacy Python
+The repository version is **0.13.0.185**. The last stable legacy Python
 application is **0.12.0.182** (18 December 2026).
 
 The initial Rust implementation currently provides:

@@ -1,20 +1,31 @@
 # Instructions for Coding Agents
 
-This repository is ntparser. The Python implementation is the behavioral
-reference during the Rust migration. Do not assume that the current Rust
-manifest, dependencies, CI workflows, or copied Freecamp material form a
-working ntparser implementation.
+This repository is ntparser. The Python implementation is a temporary behavioural
+reference during the Rust migration, not a permanent second implementation.
+Once a Python module has been fully ported to Rust and validated, remove the
+obsolete Python module and its unused dependencies from the active repository.
+Do not keep duplicate legacy code or partial leftovers merely for reference:
+the final legacy source is preserved in the stable release archive. Do not
+delete a module just because a Rust skeleton exists; require complete
+behavioural coverage and verify that no remaining component depends on it.
+Do not assume that the current Rust manifest, dependencies, CI workflows, or
+copied Freecamp material form a working ntparser implementation.
 
 ## Before starting
 
 1. Read CONTRIBUTING.md.
 2. Read README.md and the relevant architecture documents under docs/.
 3. Inspect the current branch, working tree, recent commits, and target branch.
-4. Inspect the corresponding Python implementation before porting behavior.
-   Preserve observable behavior unless a change is explicitly intended.
-5. Treat ntanalyzer.py as out of the initial migration scope, but keep its
+4. Inspect the corresponding Python implementation before porting behaviour.
+   Preserve observable behaviour unless a change is explicitly intended.
+5. When a module is fully ported and verified, remove that Python module, its
+   obsolete callers and dependencies from the active tree in the same focused
+   migration change. Keep only not-yet-migrated Python modules. Do not create
+   an in-repository legacy archive unless there is a concrete maintenance or
+   legal reason; the last stable release preserves the legacy source.
+6. Treat ntanalyzer.py as out of the initial migration scope, but keep its
    planned future integration as ntparser's own audio-quality subsystem in
-   mind.
+   mind. Retain it only until its native replacement is complete and verified.
 
 ## Architecture constraints
 

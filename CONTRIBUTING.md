@@ -23,6 +23,30 @@ The current Cargo workspace contains:
 A native GUI target is planned but has not yet been added to the workspace.
 When implemented, it must remain a separate build target from the CLI.
 
+## Legacy Python retirement policy
+
+Python source is retained only as a temporary behavioural reference during the
+migration. The active repository must not become a permanent dual
+implementation.
+
+Retire each legacy module independently, but only after all of its required
+behaviour has been implemented in Rust and covered by regression tests against
+representative legacy inputs and outputs. Before deletion, migrate or remove
+all callers, imports, build hooks and dependencies that refer to that module.
+Confirm that no remaining Python component depends on it.
+
+Once those conditions are met, delete the obsolete Python module and its
+Python-only dependencies from the active repository in the same focused
+change. Do not leave old and new implementations side by side, and do not
+create an in-repository archive by default: the final legacy source is preserved
+in the last stable release. Keep modules that have not yet been migrated,
+including the standalone audio analyser, until their own native replacements
+are complete and verified.
+
+The lowercase `version` file belongs to the legacy Python build. Keep it only
+while that build remains active; remove it when the Python application and its
+remaining build path are fully retired.
+
 ## Shared project principles
 
 - **Rust-native application.** Do not introduce a Python runtime or a Python
