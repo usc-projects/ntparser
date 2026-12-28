@@ -5,6 +5,7 @@
 //! rather than maintaining separate project parsers.
 
 pub mod config_store;
+pub mod image;
 pub mod params;
 pub mod project;
 pub mod task;
@@ -14,6 +15,7 @@ pub mod ztx;
 pub use config_store::{
     ConfigLoadReport, ConfigLoadSource, ConfigSaveReport, ConfigStore, ConfigStoreError,
 };
+pub use image::{ColorMode, ICCProfile, ImageFormat, ImageProperties, Transparency};
 pub use params::{
     factory_config, factory_defaults, inject_missing, ParameterAction, ParameterChoice,
     ParameterNode, ParameterSchema, ParameterSchemaError, ParameterValue,
