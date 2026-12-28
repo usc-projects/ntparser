@@ -7,6 +7,7 @@
 pub mod config_store;
 pub mod params;
 pub mod project;
+pub mod task;
 pub mod version;
 pub mod ztx;
 
@@ -20,5 +21,9 @@ pub use params::{
 
 pub use project::{
     MergeOptions, MergeReport, ProjectDocument, ProjectError, ProjectPath, ProjectSummary,
+};
+pub use task::{
+    Heartbeat, HeartbeatReceiver, HeartbeatSender, TaskCancelMode, TaskConfig, TaskHandle,
+    TaskId, TaskOptions, TaskResult, TaskStage, TaskState,
 };
 pub use version::Version;
