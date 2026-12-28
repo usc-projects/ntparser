@@ -149,3 +149,11 @@ historical version entries and tags.
 - Preserve the established historical changelog format. Add entries for
   user-visible behavior changes when the application code changes; no entry is
   required for documentation-only work.
+
+## Local working-copy preservation
+
+The general agent rule in [AGENTS.md](AGENTS.md) protects user-owned local
+changes, including uncommitted, untracked and ignored files. Project work must
+follow it: do not restore, regenerate, replace, clean or delete pre-existing
+local content merely because Git does not contain it. Preserve unknown changes
+and ask before any operation that could discard them.

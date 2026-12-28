@@ -16,6 +16,30 @@ do not duplicate or redefine its rules here.
 5. Preserve all pre-existing work. Do not discard, overwrite, reset, or reformat
    unrelated changes.
 
+## Protect user-owned files and changes
+
+Treat every pre-existing change in the working copy as user-owned unless there
+is clear, independently verifiable evidence that the affected file is corrupt.
+A change does not become disposable merely because it is uncommitted, untracked,
+ignored by Git, absent from the repository history, unfamiliar, or impossible
+to attribute to a commit. Git records project history; it is not permission to
+overwrite the user's current working state.
+
+Before editing, replacing, moving, or deleting files, inspect the working tree
+and the relevant file contents. Include untracked files in the inspection; do
+not assume git status reveals ignored files. Never run destructive cleanup or
+synchronisation commands when they could discard pre-existing local changes.
+Do not overwrite a file from the repository copy just to make the working tree
+match Git. In particular, do not use git clean, git reset --hard, git restore,
+git checkout --, blanket formatters, or generated-file rebuilds on paths that
+may contain user changes.
+
+When a task conflicts with a pre-existing local change, preserve the local
+content and work around it. If that is not possible, stop and ask the user
+rather than deciding which version to keep. Unknown provenance is not evidence
+of corruption. Even when corruption is demonstrated, preserve a byte-for-byte
+backup and do not replace or delete the file without explicit authorization.
+
 ## While working
 
 - Keep changes within the requested scope. Do not introduce unrelated
