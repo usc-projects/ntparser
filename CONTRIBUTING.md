@@ -184,6 +184,11 @@ required.
 - Public repository documentation, including `README.md`,
   `CONTRIBUTING.md`, `AGENTS.md` and GitHub/GitLab pages, is written in
   English.
+- This guide is the authoritative source for ntparser-specific project
+  rules. Reserve `AGENTS.md` for general automated-agent instructions that
+  apply independently of ntparser; do not put project-specific architecture,
+  migration, implementation, contribution, versioning or release policies
+  there.
 - Conceptual, architecture, implementation and protocol documentation under
   `docs/` is written in Russian unless a page is explicitly intended for an
   international audience.
