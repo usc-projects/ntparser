@@ -1,8 +1,8 @@
 //! Regression tests for metadata subsystem.
 
 use ntparser_core::{
-    CopyOptions, IccColorSpace, IccProfile, IccProfileClass, IptpData, IptcTag, IptcValue,
-    MetadataTransaction, MetadataView, XmpData, XmpProperty, XmpValue,
+    CopyOptions, ExifData, IccColorSpace, IccProfile, IccProfileClass, IptcData, IptcTag,
+    IptcValue, MetadataTransaction, MetadataView, XmpData, XmpProperty, XmpValue,
 };
 
 #[test]

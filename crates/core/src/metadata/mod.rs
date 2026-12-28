@@ -96,6 +96,9 @@ pub fn copy_metadata(
     options: CopyOptions,
 ) -> Result<(), MetadataError> {
     let view = MetadataReader::read_metadata(&source)?;
-    MetadataWriter::write_metadata(&dest, &MetadataTransaction::from_view(view, options))?;
+    match view {
+        Some(view) => MetadataWriter::write_metadata(&dest, &MetadataTransaction::from_view(view, options))?,
+        None => return Err(MetadataError::InvalidFormat("No metadata found in source".to_string())),
+    }
     Ok(())
 }

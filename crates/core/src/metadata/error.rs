@@ -77,7 +77,6 @@ impl MetadataError {
             MetadataError::ParseError(_) => MetadataErrorKind::ParseError,
             MetadataError::SerializeError(_) => MetadataErrorKind::Serialize,
             MetadataError::PermissionDenied(_) => MetadataErrorKind::PermissionDenied,
-            MetadataError::InvalidFormat(_) => MetadataErrorKind::Other,
         }
     }
 }

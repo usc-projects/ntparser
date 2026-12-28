@@ -193,7 +193,7 @@ impl Default for IccProfileFlags {
 }
 
 /// ICC illuminant type.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize)]
 pub enum IccIlluminant {
     /// D50 (5000K).
     D50,

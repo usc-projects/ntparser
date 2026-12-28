@@ -3,7 +3,7 @@
 //! This module provides transaction semantics for metadata operations,
 //! including atomic updates and copy operations between files.
 
-use super::{IptcData, MetadataView, XmpData};
+use super::{ExifData, IptcData, MetadataView, XmpData};
 use std::path::PathBuf;
 
 /// Options for metadata copy operations.
@@ -80,7 +80,7 @@ pub struct MetadataTransaction {
     /// Destination path for atomicity.
     destination: Option<PathBuf>,
     /// EXIF data to write.
-    exif: Option<IptcData>,
+    exif: Option<ExifData>,
     /// IPTC data to write.
     iptc: Option<IptcData>,
     /// XMP data to write.
@@ -131,7 +131,7 @@ impl MetadataTransaction {
     }
 
     /// Set EXIF data.
-    pub fn with_exif(mut self, exif: IptcData) -> Self {
+    pub fn with_exif(mut self, exif: ExifData) -> Self {
         self.exif = Some(exif);
         self
     }
