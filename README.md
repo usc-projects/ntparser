@@ -149,7 +149,7 @@ is not a Rust GUI target and is not a dependency of the native CLI.
   — inventory of the legacy implementation and migration requirements.
 - **[Contributing](CONTRIBUTING.md)** — development, documentation, versioning
   and release policies.
-- **[Agent instructions](AGENTS.md)** — repository-specific instructions for
+- **[Agent instructions](AGENTS.md)** — general instructions for
   automated coding agents.
 
 ## License
