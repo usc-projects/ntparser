@@ -11,10 +11,10 @@ mod icc;
 mod transaction;
 
 pub use error::{MetadataError, MetadataErrorKind};
-pub use exif::{ExifData, ExifTag, ExifValue};
-pub use iptc::{IptcData, IptcTag};
-pub use xmp::{XmpData, XmpProperty};
-pub use icc::{IccProfile, IccProfileError};
+pub use exif::{ExifData, ExifTag, ExifValue, GpsDirection};
+pub use iptc::{IptcData, IptcTag, IptcValue};
+pub use xmp::{XmpData, XmpProperty, XmpValue};
+pub use icc::{IccProfile, IccProfileError, IccColorSpace, IccIlluminant, IccProfileClass, IccProfileFlags};
 pub use transaction::{MetadataTransaction, CopyOptions};
 
 use std::path::Path;
@@ -95,10 +95,10 @@ pub fn copy_metadata(
     dest: impl AsRef<Path>,
     options: CopyOptions,
 ) -> Result<(), MetadataError> {
-    let view = MetadataReader::read_metadata(&source)?;
-    match view {
-        Some(view) => MetadataWriter::write_metadata(&dest, &MetadataTransaction::from_view(view, options))?,
-        None => return Err(MetadataError::InvalidFormat("No metadata found in source".to_string())),
-    }
-    Ok(())
+    // NOTE: This function requires MetadataReader and MetadataWriter implementations.
+    // Implementations are provided by the transmeta module for JPEG files.
+    // This is a placeholder that returns an error until transmeta is fully integrated.
+    Err(MetadataError::UnsupportedType(
+        "copy_metadata requires transmeta backend implementation".to_string(),
+    ))
 }
