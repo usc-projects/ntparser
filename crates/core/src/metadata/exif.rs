@@ -70,7 +70,14 @@ pub enum ExifValue {
     /// Rational value (fraction).
     Rational { numerator: i64, denominator: i64 },
     /// Date/time string.
-    DateTime { year: i32, month: u32, day: u32, hour: u32, minute: u32, second: u32 },
+    DateTime {
+        year: i32,
+        month: u32,
+        day: u32,
+        hour: u32,
+        minute: u32,
+        second: u32,
+    },
     /// GPS coordinate.
     GpsCoordinate {
         degrees: f64,
@@ -87,19 +94,38 @@ impl fmt::Display for ExifValue {
         match self {
             ExifValue::String(s) => write!(f, "{}", s),
             ExifValue::Integer(i) => write!(f, "{}", i),
-            ExifValue::Rational { numerator, denominator } => {
+            ExifValue::Rational {
+                numerator,
+                denominator,
+            } => {
                 write!(f, "{}/{}", numerator, denominator)
             }
-            ExifValue::DateTime { year, month, day, hour, minute, second } => {
-                write!(f, "{:04}:{:02}:{:02} {:02}:{:02}:{:02}", year, month, day, hour, minute, second)
+            ExifValue::DateTime {
+                year,
+                month,
+                day,
+                hour,
+                minute,
+                second,
+            } => {
+                write!(
+                    f,
+                    "{:04}:{:02}:{:02} {:02}:{:02}:{:02}",
+                    year, month, day, hour, minute, second
+                )
             }
             ExifValue::GpsCoordinate { degrees, direction } => {
-                write!(f, "{:.6} {}", degrees, match direction {
-                    GpsDirection::North => "N",
-                    GpsDirection::South => "S",
-                    GpsDirection::East => "E",
-                    GpsDirection::West => "W",
-                })
+                write!(
+                    f,
+                    "{:.6} {}",
+                    degrees,
+                    match direction {
+                        GpsDirection::North => "N",
+                        GpsDirection::South => "S",
+                        GpsDirection::East => "E",
+                        GpsDirection::West => "W",
+                    }
+                )
             }
             ExifValue::Binary(b) => write!(f, "<{} bytes>", b.len()),
             ExifValue::None => write!(f, ""),
@@ -162,4 +188,5 @@ impl ExifData {
 
 /// Error type for ICC profile operations.
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub struct IccProfileError(());

@@ -22,9 +22,7 @@ pub use params::{
     factory_config, factory_defaults, inject_missing, ParameterAction, ParameterChoice,
     ParameterNode, ParameterSchema, ParameterSchemaError, ParameterValue,
 };
-pub use project::{
-    MergeOptions, MergeReport, ProjectDocument, ProjectPath, ProjectSummary,
-};
+pub use project::{MergeOptions, MergeReport, ProjectDocument, ProjectPath, ProjectSummary};
 pub use task::{
     Heartbeat, HeartbeatReceiver, HeartbeatSender, TaskCancelMode, TaskConfig, TaskHandle, TaskId,
     TaskOptions, TaskResult, TaskStage, TaskState,
@@ -33,8 +31,7 @@ pub use version::Version;
 
 // Re-export metadata types for convenience
 pub use metadata::{
-    CopyOptions, ExifData, ExifTag, ExifValue, GpsDirection, IccColorSpace,
-    IccIlluminant, IccProfile, IccProfileClass, IccProfileFlags, IptcData, IptcTag, IptcValue,
-    MetadataError, MetadataErrorKind, MetadataTransaction, MetadataView, XmpData, XmpProperty,
-    XmpValue,
+    CopyOptions, ExifData, ExifTag, ExifValue, GpsDirection, IccColorSpace, IccIlluminant,
+    IccProfile, IccProfileClass, IccProfileFlags, IptcData, IptcTag, IptcValue, MetadataError,
+    MetadataErrorKind, MetadataTransaction, MetadataView, XmpData, XmpProperty, XmpValue,
 };

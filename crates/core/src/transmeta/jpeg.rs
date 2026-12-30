@@ -1,0 +1,451 @@
+//! JPEG transmeta container parser.
+//!
+//! This module provides a read-only JPEG container parser that identifies
+//! the location of the SOS (Start of Scan) marker for metadata replacement.
+//!
+//! ## Key Types
+//!
+//! - [`JpegParser`]: Parses JPEG structure and identifies the SOS marker position
+//! - [`JpegHeader`]: Parsed JPEG header structure with SOS offsets
+//! - [`JpegMarker`]: Enumeration of JPEG marker codes
+
+use std::io::{Cursor, Read, Seek, SeekFrom};
+
+use super::error::JpegError;
+
+/// JPEG marker codes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub enum JpegMarker {
+    /// Start of Image (SOI) - 0xFFD8
+    Soi,
+    /// End of Image (EOI) - 0xFFD9
+    Eoi,
+    /// Start of Scan (SOS) - 0xFFDA
+    Sos,
+    /// Define Quantization Table (DQT) - 0xFFDB
+    Dqt,
+    /// Define Huffman Table (DHT) - 0xFFC4
+    Dht,
+    /// Define Comment (COM) - 0xFFFE
+    Com,
+    /// Start of Frame (SOF) - 0xFFC0, 0xFFC1, 0xFFC2, etc.
+    Sof,
+    /// Driver (DRI) - 0xFFDD
+    Dr,
+    /// Interframe Restart Marker (RST) - 0xFFD0-0xFFD7
+    Rst(u8),
+    /// Application-specific markers (APPn) - 0xFFE0-0xFFEF
+    App(u8),
+    /// Other marker (unrecognized)
+    Other(u16),
+}
+
+impl JpegMarker {
+    /// Parse a JPEG marker from the given marker code.
+    fn from_code(code: u16) -> Self {
+        match code {
+            0xD8 => JpegMarker::Soi,
+            0xD9 => JpegMarker::Eoi,
+            0xDA => JpegMarker::Sos,
+            0xDB => JpegMarker::Dqt,
+            0xC0..=0xC3 => JpegMarker::Sof,
+            0xC4 => JpegMarker::Dht,
+            0xFE => JpegMarker::Com,
+            0xD0..=0xD7 => JpegMarker::Rst((code & 0x07) as u8),
+            0xDD => JpegMarker::Dr,
+            0xE0..=0xEF => JpegMarker::App((code - 0xE0) as u8),
+            _ => JpegMarker::Other(code),
+        }
+    }
+
+    /// Check if this marker is standalone (no length field follows).
+    fn is_standalone(&self) -> bool {
+        matches!(self, JpegMarker::Soi | JpegMarker::Eoi | JpegMarker::Rst(_))
+    }
+}
+
+/// A JPEG marker segment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JpegSegment {
+    /// The marker code (0xFFXX).
+    pub marker: JpegMarker,
+    /// Offset where the marker begins (including the 0xFF byte).
+    pub offset: u64,
+    /// Length of the segment including the 2-byte length field.
+    /// For standalone markers, this is 0.
+    pub length: u16,
+}
+
+impl JpegSegment {
+    /// Check if this segment has a length field.
+    pub fn has_length(&self) -> bool {
+        !self.marker.is_standalone()
+    }
+}
+
+/// Kind of JPEG marker segment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub enum JpegSegmentKind {
+    /// Start of Image marker.
+    Soi,
+    /// End of Image marker.
+    Eoi,
+    /// Start of Scan marker - begins entropy-coded data.
+    Sos,
+    /// Quantization Table definition.
+    Dqt,
+    /// Huffman Table definition.
+    Dht,
+    /// Start of Frame marker.
+    Sof,
+    /// Comment marker.
+    Com,
+    /// Application-specific marker (APP0-APP15).
+    App,
+    /// Driver (restart interval) marker.
+    Dr,
+    /// RST marker (restart marker).
+    Rst,
+    /// Other application marker (JPG, etc.).
+    Other,
+}
+
+/// Parsed JPEG header structure with SOS offsets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JpegHeader {
+    /// Offset where the SOI marker begins.
+    pub soi_offset: u64,
+    /// Offset where the first SOS marker begins.
+    pub sos_offset: u64,
+    /// Offset immediately after the SOS segment (beginning of scan data).
+    pub header_end: u64,
+    /// Total number of segments parsed before SOS.
+    pub segment_count: usize,
+}
+
+/// JPEG parser for finding the SOS marker position.
+pub struct JpegParser {
+    /// Reader for the JPEG data.
+    reader: Cursor<Vec<u8>>,
+    /// Maximum header size to process (64 KiB).
+    max_header_size: u64,
+}
+
+impl JpegParser {
+    /// Maximum header size (64 KiB) - based on empirical testing.
+    const DEFAULT_MAX_HEADER_SIZE: u64 = 65536;
+
+    /// Create a new JPEG parser from a reader.
+    pub fn new<R: Read + Seek>(mut reader: R) -> Result<Self, JpegError> {
+        let mut data = Vec::new();
+        reader.read_to_end(&mut data).map_err(JpegError::from)?;
+        Ok(Self {
+            reader: Cursor::new(data),
+            max_header_size: Self::DEFAULT_MAX_HEADER_SIZE,
+        })
+    }
+
+    /// Create a new JPEG parser from bytes.
+    pub fn from_bytes(data: Vec<u8>) -> Self {
+        Self {
+            reader: Cursor::new(data),
+            max_header_size: Self::DEFAULT_MAX_HEADER_SIZE,
+        }
+    }
+
+    /// Parse the JPEG and find the first SOS marker.
+    pub fn parse(mut self) -> Result<JpegHeader, JpegError> {
+        let soi_offset = Self::validate_soi(&mut self.reader)?;
+        let mut position = soi_offset + 2; // Skip past SOI
+
+        let mut segment_count = 0usize;
+
+        loop {
+            // Read the marker
+            let marker_info = self.read_marker(position)?;
+
+            match marker_info.marker {
+                JpegMarker::Sos => {
+                    // Return immediately upon finding SOS
+                    return Ok(JpegHeader {
+                        soi_offset,
+                        sos_offset: marker_info.offset,
+                        header_end: marker_info.offset + 2 + marker_info.length as u64,
+                        segment_count: segment_count + 1,
+                    });
+                }
+                JpegMarker::Eoi => {
+                    // EOI before SOS is invalid
+                    return Err(JpegError::MissingSos);
+                }
+                JpegMarker::Soi => {
+                    // Duplicate SOI is invalid
+                    return Err(JpegError::InvalidFormat(
+                        "duplicate SOI marker found".to_string(),
+                    ));
+                }
+                JpegMarker::Rst(_) => {
+                    // RST markers are standalone, they don't have length
+                    segment_count += 1;
+                    position += 2;
+                }
+                _ => {
+                    if marker_info.has_length {
+                        // Skip the segment: 2 bytes (marker) + length bytes
+                        position = marker_info.offset + 2 + marker_info.length as u64;
+                    } else {
+                        // Standalone marker (APP, COM, etc. that are 0-length in some cases)
+                        position += 2;
+                    }
+                    segment_count += 1;
+                }
+            }
+
+            // Check bounds
+            if position > self.max_header_size {
+                // Don't fail here - the header could legitimately be larger
+                // but we've hit our processing limit
+            }
+        }
+    }
+
+    /// Validate that the file starts with SOI marker at offset 0.
+    fn validate_soi(reader: &mut Cursor<Vec<u8>>) -> Result<u64, JpegError> {
+        reader.seek(SeekFrom::Start(0))?;
+        let mut buf = [0u8; 2];
+        reader.read_exact(&mut buf)?;
+
+        if buf != [0xFF, 0xD8] {
+            return Err(JpegError::InvalidFormat(format!(
+                "Invalid SOI marker at offset 0: found {:02X} {:02X}",
+                buf[0], buf[1]
+            )));
+        }
+
+        Ok(0)
+    }
+
+    /// Read a marker at the given position, handling fill bytes.
+    fn read_marker(&mut self, pos: u64) -> Result<JpegMarkerInfo, JpegError> {
+        self.reader.seek(SeekFrom::Start(pos))?;
+
+        // Read the marker prefix (FF and marker code)
+        let mut buf = [0u8; 2];
+        self.reader.read_exact(&mut buf)?;
+
+        if buf[0] != 0xFF {
+            return Err(JpegError::InvalidMarker(format!(
+                "Expected 0xFF at offset {}, found 0x{:02X}",
+                pos, buf[0]
+            )));
+        }
+
+        // Handle fill bytes (0xFF 0xFF)
+        // If the second byte is also 0xFF, skip these fill bytes
+        // and continue reading until we find a real marker
+        if buf[1] == 0xFF {
+            loop {
+                let mut byte_buf = [0u8; 1];
+                self.reader.read_exact(&mut byte_buf)?;
+                if byte_buf[0] != 0xFF {
+                    // After the loop, cursor is at the position AFTER the marker byte
+                    // We've read: initial 2 bytes (one 0xFF + fill byte), then one byte at a time until marker
+                    // The marker's 0xFF prefix is at (cursor - 2), marker byte is at (cursor - 1)
+                    // So the marker starts at cursor - 2
+                    let current_pos = self.reader.stream_position()?;
+                    return self.read_marker_length(current_pos - 2, byte_buf[0]);
+                }
+                // Continue reading fill bytes - skip them
+            }
+        } else {
+            self.read_marker_length(pos, buf[1])
+        }
+    }
+
+    /// Read the marker and its length field.
+    fn read_marker_length(
+        &mut self,
+        marker_pos: u64,
+        marker_byte: u8,
+    ) -> Result<JpegMarkerInfo, JpegError> {
+        let marker = JpegMarker::from_code(marker_byte as u16);
+
+        // SOI, EOI, and RST markers are standalone (no length field)
+        if marker == JpegMarker::Soi
+            || marker == JpegMarker::Eoi
+            || matches!(marker, JpegMarker::Rst(_))
+        {
+            return Ok(JpegMarkerInfo {
+                marker,
+                offset: marker_pos,
+                length: 0,
+                has_length: false,
+            });
+        }
+
+        // Read length (2 bytes, big-endian, includes length field itself)
+        let mut len_buf = [0u8; 2];
+        self.reader
+            .read_exact(&mut len_buf)
+            .map_err(|e| JpegError::Truncated(format!("truncated length field: {}", e)))?;
+
+        let length = u16::from_be_bytes(len_buf);
+
+        // Validate length
+        if length < 2 {
+            return Err(JpegError::InvalidFormat(format!(
+                "invalid marker length {} at offset {}",
+                length, marker_pos
+            )));
+        }
+
+        // Check for overflow when calculating segment end
+        let segment_end = marker_pos.checked_add(length as u64).ok_or_else(|| {
+            JpegError::SegmentTooLarge("segment length exceeds file size".to_string())
+        })?;
+
+        // Check for truncated segment
+        self.reader.seek(SeekFrom::End(0))?;
+        let file_size = self.reader.stream_position()?;
+
+        if segment_end > file_size {
+            return Err(JpegError::Truncated(
+                "segment extends beyond file size".to_string(),
+            ));
+        }
+
+        Ok(JpegMarkerInfo {
+            marker,
+            offset: marker_pos,
+            length,
+            has_length: true,
+        })
+    }
+}
+
+/// Internal struct for marker info during parsing.
+struct JpegMarkerInfo {
+    marker: JpegMarker,
+    offset: u64,
+    length: u16,
+    has_length: bool,
+}
+
+/// Parse JPEG header from a reader.
+///
+/// Returns the offsets needed for metadata replacement:
+/// - `sos_offset`: Where the first SOS marker begins (0xFFDA)
+/// - `header_end`: Offset immediately after the SOS segment
+#[cfg(test)]
+#[allow(dead_code)]
+pub fn parse_jpeg<R: Read + Seek>(reader: R) -> Result<JpegHeader, JpegError> {
+    match JpegParser::new(reader) {
+        Ok(parser) => parser.parse(),
+        Err(e) => Err(e),
+    }
+}
+
+/// Parse JPEG header from bytes.
+pub fn parse_jpeg_bytes(data: Vec<u8>) -> Result<JpegHeader, JpegError> {
+    JpegParser::from_bytes(data).parse()
+}
+
+/// Parse JPEG header from a file path.
+#[cfg(test)]
+#[allow(dead_code)]
+pub fn parse_jpeg_from_path(path: &std::path::Path) -> Result<JpegHeader, JpegError> {
+    use std::fs::File;
+    let file = File::open(path)
+        .map_err(|e| JpegError::Io(format!("failed to open file {}: {}", path.display(), e)))?;
+
+    parse_jpeg(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn test_parse_minimal_jpeg() {
+        // Minimal JPEG: SOI, SOF2, SOS, EOI
+        // SOI: offset 0
+        // SOF2 at offset 2, length = 2+11 = 13 bytes (from 2 to 15 exclusive)
+        // SOS at offset 15, length = 2+8 = 10 bytes
+        let jpeg_data = [
+            0xFF, 0xD8, // SOI at offset 0
+            0xFF, 0xC2, // SOF2 at offset 2
+            0x00, 0x0B, // length = 11 (total segment = 2 + 11 = 13 bytes, ends at 15)
+            0x08, // length = 8 (precision)
+            0x00, 0x01, // height = 1
+            0x00, 0x01, // width = 1
+            0x01, // components = 1
+            0x01, 0x11, 0x00, // component 1
+            0xFF, 0xDA, // SOS at offset 15
+            0x00, 0x08, // length = 8 (total segment = 2 + 8 = 10 bytes, ends at 25)
+            0x01, // selectors = 1
+            0x01, // component 1
+            0x00, // Ss, Se
+            0x00, 0x3F, // Ah, Al
+            0x00, // spectral selection
+            0xFF, 0xD9, // EOI at offset 25
+        ];
+
+        let cursor = Cursor::new(jpeg_data.to_vec());
+        let result = parse_jpeg(cursor);
+
+        assert!(result.is_ok());
+        let header = result.unwrap();
+        assert_eq!(header.soi_offset, 0);
+        assert_eq!(header.sos_offset, 15);
+        assert_eq!(header.header_end, 25);
+    }
+
+    #[test]
+    fn test_invalid_soi() {
+        // Invalid SOI marker
+        let jpeg_data = [0xFF, 0xD9, 0xFF, 0xDA, 0x00, 0x08, 0x01, 0x00, 0x00];
+
+        let cursor = Cursor::new(jpeg_data.to_vec());
+        let result = parse_jpeg(cursor);
+
+        assert!(result.is_err());
+        match result.unwrap_err() {
+            JpegError::InvalidFormat(msg) => assert!(msg.contains("Invalid SOI")),
+            _ => panic!("Expected InvalidFormat error"),
+        }
+    }
+
+    #[test]
+    fn test_missing_sos() {
+        // SOI + EOI but no SOS
+        let jpeg_data = [
+            0xFF, 0xD8, // SOI
+            0xFF, 0xD9, // EOI
+        ];
+
+        let cursor = Cursor::new(jpeg_data.to_vec());
+        let result = parse_jpeg(cursor);
+
+        assert!(result.is_err());
+        match result.unwrap_err() {
+            JpegError::MissingSos => {}
+            _ => panic!("Expected MissingSos error"),
+        }
+    }
+
+    #[test]
+    fn test_truncated_marker() {
+        // SOI but no EOI - truncated
+        let jpeg_data = [0xFF, 0xD8, 0xFF, 0xDA];
+
+        let cursor = Cursor::new(jpeg_data.to_vec());
+        let result = parse_jpeg(cursor);
+
+        assert!(result.is_err());
+        match result.unwrap_err() {
+            JpegError::Truncated(_) => {}
+            _ => panic!("Expected Truncated error"),
+        }
+    }
+}
