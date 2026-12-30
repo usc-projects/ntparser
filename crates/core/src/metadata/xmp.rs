@@ -79,7 +79,10 @@ impl fmt::Display for XmpValue {
             XmpValue::Decimal(d) => write!(f, "{}", d),
             XmpValue::Boolean(b) => write!(f, "{}", b),
             XmpValue::DateTime(d) => write!(f, "{}", d),
-            XmpValue::Language { default, alternatives } => {
+            XmpValue::Language {
+                default,
+                alternatives: _,
+            } => {
                 if let Some(d) = default {
                     write!(f, "{}", d)
                 } else {

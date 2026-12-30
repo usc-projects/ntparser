@@ -5,17 +5,19 @@
 
 mod error;
 mod exif;
-mod iptc;
-mod xmp;
 mod icc;
+mod iptc;
 mod transaction;
+mod xmp;
 
 pub use error::{MetadataError, MetadataErrorKind};
 pub use exif::{ExifData, ExifTag, ExifValue, GpsDirection};
+pub use icc::{
+    IccColorSpace, IccIlluminant, IccProfile, IccProfileClass, IccProfileError, IccProfileFlags,
+};
 pub use iptc::{IptcData, IptcTag, IptcValue};
+pub use transaction::{CopyOptions, MetadataTransaction};
 pub use xmp::{XmpData, XmpProperty, XmpValue};
-pub use icc::{IccProfile, IccProfileError, IccColorSpace, IccIlluminant, IccProfileClass, IccProfileFlags};
-pub use transaction::{MetadataTransaction, CopyOptions};
 
 use std::path::Path;
 
@@ -91,9 +93,9 @@ pub trait MetadataWriter {
 
 /// Copy metadata from source to destination.
 pub fn copy_metadata(
-    source: impl AsRef<Path>,
-    dest: impl AsRef<Path>,
-    options: CopyOptions,
+    _source: impl AsRef<Path>,
+    _dest: impl AsRef<Path>,
+    _options: CopyOptions,
 ) -> Result<(), MetadataError> {
     // NOTE: This function requires MetadataReader and MetadataWriter implementations.
     // Implementations are provided by the transmeta module for JPEG files.

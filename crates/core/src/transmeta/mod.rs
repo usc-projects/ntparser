@@ -1,8 +1,7 @@
 //! JPEG Transmeta container layer for safe metadata replacement.
 //!
-//! This module provides a JPEG parser and streaming rewrite capability
-//! for replacing metadata (EXIF, IPTC, XMP, ICC) without decoding
-//! and re-encoding the image.
+//! This module provides a JPEG parser for identifying the SOS (Start of Scan)
+//! marker position, enabling safe metadata replacement operations.
 //!
 //! ## Architecture
 //!
@@ -13,16 +12,16 @@
 //!
 //! ## Key Types
 //!
-//! - [`JpegParser`]: Parses JPEG structure and identifies segments
-//! - [`JpegSegment`]: Represents a JPEG marker segment
+//! - [`JpegParser`]: Parses JPEG structure and identifies the SOS marker position
+//! - [`JpegHeader`]: Parsed JPEG header structure with SOS offsets
 //! - [`JpegMarker`]: Enumeration of JPEG marker codes
-//! - [`JpegHeader`]: Parsed JPEG header structure
-//! - [`JpegWriter`]: Streaming writer for metadata replacement
+//! - [`JpegSegment`]: Represents a JPEG marker segment
+//! - [`JpegSegmentKind`]: Kind classification of JPEG marker segments
 
 mod error;
 mod jpeg;
 
 pub use error::{JpegError, JpegErrorKind};
 pub use jpeg::{
-    JpegHeader, JpegMarker, JpegParser, JpegSegment, JpegSegmentKind, JpegWriter,
+    parse_jpeg_bytes, JpegHeader, JpegMarker, JpegParser, JpegSegment, JpegSegmentKind,
 };
