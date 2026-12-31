@@ -3,7 +3,9 @@
 //! These tests verify the JPEG container parser correctly identifies
 //! the SOS marker position for metadata replacement.
 
-use ntparser_core::transmeta::{parse_jpeg_bytes, JpegError};
+use std::io::{Cursor, ErrorKind};
+
+use ntparser_core::transmeta::{parse_jpeg_bytes, JpegError, JpegParser};
 
 /// Helper to create a minimal valid JPEG with SOS
 fn make_minimal_jpeg() -> Vec<u8> {
@@ -678,4 +680,188 @@ fn fill_bytes_long_sequence() {
     // SOS length 2+8=10, so header_end at 45
     assert_eq!(header.header_end, 45);
     assert_eq!(header.segment_count, 2); // SOF2 + SOS
+}
+
+// ============================================================================
+// J03: Truncation and error semantics tests
+// ============================================================================
+
+/// Test that truncated SOI marker returns Truncated error
+#[test]
+fn truncated_soi_returns_truncated() {
+    // Only one byte - SOI is FF D8, we're truncated after FF
+    let data = [0xFF];
+
+    let result = parse_jpeg_bytes(data.to_vec());
+    let err = result.expect_err("Expected an error for truncated SOI");
+    assert!(
+        matches!(err, JpegError::Truncated(_)),
+        "Expected Truncated error, got {:?}",
+        err
+    );
+}
+
+/// Test that truncated marker prefix (single 0xFF) returns Truncated error
+#[test]
+fn truncated_marker_prefix_returns_truncated() {
+    // SOI, then truncated marker (only 0xFF, missing marker byte)
+    let data = [
+        0xFF, 0xD8, // SOI
+        0xFF, // Truncated marker - only the prefix, no marker byte
+    ];
+
+    let result = parse_jpeg_bytes(data.to_vec());
+    let err = result.expect_err("Expected an error for truncated marker prefix");
+    assert!(
+        matches!(err, JpegError::Truncated(_)),
+        "Expected Truncated error, got {:?}",
+        err
+    );
+}
+
+/// Test that truncated fill-byte sequence returns Truncated error
+#[test]
+fn truncated_fill_byte_sequence_returns_truncated() {
+    // SOI, fill byte (FF FF), then another 0xFF but EOF before marker byte
+    let data = [
+        0xFF, 0xD8, // SOI
+        0xFF, 0xFF, // fill byte
+        0xFF, // Another 0xFF but EOF - truncated fill byte sequence
+    ];
+
+    let result = parse_jpeg_bytes(data.to_vec());
+    let err = result.expect_err("Expected an error for truncated fill-byte sequence");
+    assert!(
+        matches!(err, JpegError::Truncated(_)),
+        "Expected Truncated error, got {:?}",
+        err
+    );
+}
+
+/// Test that truncated marker length field returns Truncated error
+#[test]
+fn truncated_marker_length_returns_truncated() {
+    // SOI followed by SOF2 with only one byte of length
+    let data = [
+        0xFF, 0xD8, // SOI
+        0xFF, 0xC2, // SOF2 marker
+        0x00, // Only one byte of length field (needs 2)
+    ];
+
+    let result = parse_jpeg_bytes(data.to_vec());
+    let err = result.expect_err("Expected an error for truncated marker length");
+    assert!(
+        matches!(err, JpegError::Truncated(_)),
+        "Expected Truncated error, got {:?}",
+        err
+    );
+}
+
+/// Test that segment extending beyond file size returns Truncated error
+#[test]
+fn segment_extends_beyond_file_returns_truncated() {
+    // SOI, SOF2 with length claiming more bytes than available
+    let data = [
+        0xFF, 0xD8, // SOI
+        0xFF, 0xC2, // SOF2
+        0x00, 0xFF, // length = 255 (claims 253 bytes of payload following)
+        0x08, 0x00, 0x01, 0x00, 0x01, // Only a few payload bytes, rest truncated
+    ];
+
+    let result = parse_jpeg_bytes(data.to_vec());
+    let err = result.expect_err("Expected an error for segment extending beyond file");
+    assert!(
+        matches!(err, JpegError::Truncated(_)),
+        "Expected Truncated error, got {:?}",
+        err
+    );
+}
+
+/// Test that non-EOF I/O error is classified as Io, not Truncated
+#[test]
+fn non_eof_io_error_returns_io() {
+    use std::io::{Cursor, ErrorKind};
+
+    /// Custom reader that produces a specific non-EOF I/O error on read_exact
+    struct ErrorFailingReader {
+        inner: Cursor<Vec<u8>>,
+        fail_on_read_exact: bool,
+    }
+
+    impl ErrorFailingReader {
+        fn new(data: Vec<u8>, fail_on_read_exact: bool) -> Self {
+            Self {
+                inner: Cursor::new(data),
+                fail_on_read_exact,
+            }
+        }
+    }
+
+    impl std::io::Read for ErrorFailingReader {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            self.inner.read(buf)
+        }
+
+        fn read_exact(&mut self, buf: &mut [u8]) -> std::io::Result<()> {
+            if self.fail_on_read_exact {
+                // Simulate a non-EOF, non-truncated I/O error
+                return Err(std::io::Error::new(
+                    ErrorKind::PermissionDenied,
+                    "simulated I/O failure (e.g., read-only filesystem)",
+                ));
+            }
+            self.inner.read_exact(buf)
+        }
+    }
+
+    impl std::io::Seek for ErrorFailingReader {
+        fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+            self.inner.seek(pos)
+        }
+
+        fn stream_position(&mut self) -> std::io::Result<u64> {
+            self.inner.stream_position()
+        }
+    }
+
+    // Create valid JPEG data but configure reader to fail on I/O operations
+    let jpeg_data = vec![
+        0xFF, 0xD8, // SOI
+        0xFF, 0xC2, // SOF2
+        0x00, 0x0B, 0x08, 0x00, 0x01, 0x00, 0x01, 0x01, 0x01, 0x11, 0x00, 0xFF, 0xDA, // SOS
+        0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3F, 0x00,
+    ];
+
+    // Fail on read_exact - simulates a genuine I/O error
+    let reader = ErrorFailingReader::new(jpeg_data, true);
+
+    let result = JpegParser::new(reader).parse();
+    let err = result.expect_err("Expected an I/O error");
+
+    // Verify it's an Io error, not a Truncated error
+    assert!(
+        matches!(err, JpegError::Io(_)),
+        "Expected Io error for non-EOF I/O failure, got {:?}",
+        err
+    );
+}
+
+/// Test truncated data before fill bytes returns Truncated
+#[test]
+fn truncated_marker_after_fill_bytes_returns_truncated() {
+    // SOI, fill byte, then truncated SOF2 marker
+    let data = [
+        0xFF, 0xD8, // SOI
+        0xFF, 0xFF, // fill byte
+        0xFF, 0xC2, // SOF2 at offset 4
+        0x00, // Truncated length field (only 1 byte)
+    ];
+
+    let result = parse_jpeg_bytes(data.to_vec());
+    let err = result.expect_err("Expected an error for truncated marker after fill bytes");
+    assert!(
+        matches!(err, JpegError::Truncated(_)),
+        "Expected Truncated error, got {:?}",
+        err
+    );
 }

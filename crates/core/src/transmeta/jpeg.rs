@@ -9,7 +9,7 @@
 //! - [`JpegHeader`]: Parsed JPEG header structure with SOS offsets
 //! - [`JpegMarker`]: Enumeration of JPEG marker codes
 
-use std::io::{Cursor, Read, Seek, SeekFrom};
+use std::io::{Cursor, ErrorKind, Read, Seek, SeekFrom};
 
 use super::error::JpegError;
 
@@ -135,11 +135,25 @@ pub struct JpegHeader {
 struct JpegMarkerInfo {
     marker: JpegMarker,
     offset: u64,
+    #[allow(dead_code)]
     length: u16,
+    #[allow(dead_code)]
     has_length: bool,
     /// End position of the segment (offset + 2 + length for segments with length field).
     /// For standalone markers, this is offset + 2.
     segment_end: u64,
+}
+
+impl JpegMarkerInfo {
+    /// Convert an IO error to JpegError, distinguishing truncation from genuine I/O failures.
+    /// UnexpectedEof is classified as Truncated, other errors as Io.
+    fn io_error_to_jpeg(err: std::io::Error, context: &str) -> JpegError {
+        if err.kind() == ErrorKind::UnexpectedEof {
+            JpegError::Truncated(format!("truncated {}: {}", context, err))
+        } else {
+            JpegError::Io(format!("{}: {}", context, err))
+        }
+    }
 }
 
 /// JPEG parser for finding the SOS marker position.
@@ -204,9 +218,13 @@ impl<R: Read + Seek> JpegParser<R> {
 
     /// Validate that the file starts with SOI marker at offset 0.
     fn validate_soi(reader: &mut R) -> Result<u64, JpegError> {
-        reader.seek(SeekFrom::Start(0))?;
+        reader
+            .seek(SeekFrom::Start(0))
+            .map_err(|e| JpegMarkerInfo::io_error_to_jpeg(e, "failed to seek to start"))?;
         let mut buf = [0u8; 2];
-        reader.read_exact(&mut buf)?;
+        reader
+            .read_exact(&mut buf)
+            .map_err(|e| JpegMarkerInfo::io_error_to_jpeg(e, "failed to read SOI marker"))?;
 
         if buf != [0xFF, 0xD8] {
             return Err(JpegError::InvalidFormat(format!(
@@ -220,11 +238,15 @@ impl<R: Read + Seek> JpegParser<R> {
 
     /// Read the marker at the given position, handling fill bytes.
     fn read_marker(reader: &mut R, pos: u64) -> Result<JpegMarkerInfo, JpegError> {
-        reader.seek(SeekFrom::Start(pos))?;
+        reader
+            .seek(SeekFrom::Start(pos))
+            .map_err(|e| JpegMarkerInfo::io_error_to_jpeg(e, "failed to seek to marker"))?;
 
         // Read the marker prefix (FF and marker code)
         let mut buf = [0u8; 2];
-        reader.read_exact(&mut buf)?;
+        reader
+            .read_exact(&mut buf)
+            .map_err(|e| JpegMarkerInfo::io_error_to_jpeg(e, "failed to read marker prefix"))?;
 
         if buf[0] != 0xFF {
             return Err(JpegError::InvalidMarker(format!(
@@ -247,7 +269,9 @@ impl<R: Read + Seek> JpegParser<R> {
             let mut ff_pos = pos + 1;
 
             loop {
-                reader.read_exact(&mut marker_byte)?;
+                reader.read_exact(&mut marker_byte).map_err(|e| {
+                    JpegMarkerInfo::io_error_to_jpeg(e, "failed to read marker byte")
+                })?;
                 if marker_byte[0] != 0xFF {
                     // Found marker byte - it's the second byte of the marker
                     // The marker 0xFF XX starts at ff_pos (the 0xFF we tracked)
@@ -256,7 +280,9 @@ impl<R: Read + Seek> JpegParser<R> {
                 }
                 // Continue reading fill bytes - skip them
                 // Update position of last 0xFF (we just read one at current position - 1)
-                ff_pos = reader.stream_position()? - 1;
+                ff_pos = reader.stream_position().map_err(|e| {
+                    JpegMarkerInfo::io_error_to_jpeg(e, "failed to get stream position")
+                })? - 1;
             }
         } else {
             Self::read_marker_length(reader, pos, buf[1])
@@ -287,9 +313,9 @@ impl<R: Read + Seek> JpegParser<R> {
 
         // Read length (2 bytes, big-endian, includes length field itself)
         let mut len_buf = [0u8; 2];
-        reader
-            .read_exact(&mut len_buf)
-            .map_err(|e| JpegError::Truncated(format!("truncated length field: {}", e)))?;
+        reader.read_exact(&mut len_buf).map_err(|e| {
+            JpegMarkerInfo::io_error_to_jpeg(e, "failed to read marker length field")
+        })?;
 
         let length = u16::from_be_bytes(len_buf);
 
@@ -330,9 +356,15 @@ impl<R: Read + Seek> JpegParser<R> {
 
     /// Get the total file size.
     fn get_file_size(reader: &mut R) -> Result<u64, JpegError> {
-        let current_pos = reader.stream_position()?;
-        let size = reader.seek(SeekFrom::End(0))?;
-        reader.seek(SeekFrom::Start(current_pos))?;
+        let current_pos = reader
+            .stream_position()
+            .map_err(|e| JpegMarkerInfo::io_error_to_jpeg(e, "failed to get stream position"))?;
+        let size = reader.seek(SeekFrom::End(0)).map_err(|e| {
+            JpegMarkerInfo::io_error_to_jpeg(e, "failed to seek to end for file size")
+        })?;
+        reader.seek(SeekFrom::Start(current_pos)).map_err(|e| {
+            JpegMarkerInfo::io_error_to_jpeg(e, "failed to restore stream position")
+        })?;
         Ok(size)
     }
 }
