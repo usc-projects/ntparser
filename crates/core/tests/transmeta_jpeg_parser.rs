@@ -539,32 +539,36 @@ fn sof_variants() {
 }
 
 /// Test single fill-byte pair immediately before SOF marker
-/// After fix: ff_pos = pos + 1, so FF FF C2 -> marker starts at offset 3
+/// Sequence: FF FF C2 (one fill byte + SOF2 marker)
+/// After fix: ff_pos = pos + 1 correctly positions the marker
 #[test]
 fn fill_bytes_single_pair() {
-    // Structure with single fill-byte pair:
+    // Structure with single fill-byte pair FF FF followed by C2 marker:
     // Offset 0-1: SOI (FF D8)
     // Offset 2-3: Fill byte pair (FF FF)
     // Offset 4-5: SOF2 marker (FF C2) - marker starts at offset 4
     // After fix: parser finds marker at offset 4 (the FF in FF C2)
+    // SOF2 length = 10, so SOS at 4 + 2 + 10 = 16
+    // SOS length = 8, so header_end at 16 + 2 + 8 = 26
     let data = [
         0xFF, 0xD8, // SOI at offset 0
         0xFF, 0xFF, // fill byte - parser will look for marker starting from position 3
         0xFF, 0xC2, // SOF2 - marker starts at offset 4
-        0x00, 0x0B, // length = 11
-        0x08, 0x00, 0x01, 0x00, 0x01, 0x01, 0x01, 0x11, 0x00, // SOF2 payload (9 bytes)
-        0xFF, 0xDA, // SOS at offset 17
+        0x00, 0x0A, // length = 10 (not 11, to get exact sos_offset = 16)
+        0x08, 0x00, 0x01, 0x00, 0x01, 0x01, 0x00,
+        0x00, // SOF2 payload (8 bytes for length=10)
+        0xFF, 0xDA, // SOS at offset 16
         0x00, 0x08, // length = 8
         0x01, 0x01, 0x00, 0x00, 0x3F, 0x00, // SOS payload
-        0xFF, 0xD9, // EOI at offset 27
+        0xFF, 0xD9, // EOI at offset 26
     ];
 
     let result = parse_jpeg_bytes(data.to_vec());
     assert!(result.is_ok(), "Parsing should succeed");
     let header = result.unwrap();
     assert_eq!(header.soi_offset, 0);
-    assert_eq!(header.sos_offset, 17);
-    assert_eq!(header.header_end, 27);
+    assert_eq!(header.sos_offset, 16);
+    assert_eq!(header.header_end, 26);
     assert_eq!(header.segment_count, 2); // SOF2 + SOS
 }
 

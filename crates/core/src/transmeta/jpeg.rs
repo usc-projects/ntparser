@@ -137,6 +137,9 @@ struct JpegMarkerInfo {
     offset: u64,
     length: u16,
     has_length: bool,
+    /// End position of the segment (offset + 2 + length for segments with length field).
+    /// For standalone markers, this is offset + 2.
+    segment_end: u64,
 }
 
 /// JPEG parser for finding the SOS marker position.
@@ -171,7 +174,7 @@ impl<R: Read + Seek> JpegParser<R> {
                     return Ok(JpegHeader {
                         soi_offset,
                         sos_offset: marker_info.offset,
-                        header_end: marker_info.offset + 2 + marker_info.length as u64,
+                        header_end: marker_info.segment_end,
                         segment_count: segment_count + 1,
                     });
                 }
@@ -188,16 +191,11 @@ impl<R: Read + Seek> JpegParser<R> {
                 JpegMarker::Rst(_) => {
                     // RST markers are standalone, they don't have length
                     segment_count += 1;
-                    position += 2;
+                    position = marker_info.segment_end;
                 }
                 _ => {
-                    if marker_info.has_length {
-                        // Skip the segment: 2 bytes (marker) + length bytes
-                        position = marker_info.offset + 2 + marker_info.length as u64;
-                    } else {
-                        // Standalone marker (TEM)
-                        position += 2;
-                    }
+                    // Use cached segment_end for advancement
+                    position = marker_info.segment_end;
                     segment_count += 1;
                 }
             }
@@ -283,6 +281,7 @@ impl<R: Read + Seek> JpegParser<R> {
                 offset: marker_pos,
                 length: 0,
                 has_length: false,
+                segment_end: marker_pos + 2,
             });
         }
 
@@ -325,6 +324,7 @@ impl<R: Read + Seek> JpegParser<R> {
             offset: marker_pos,
             length,
             has_length: true,
+            segment_end,
         })
     }
 
