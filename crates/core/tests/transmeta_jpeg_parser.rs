@@ -3,8 +3,6 @@
 //! These tests verify the JPEG container parser correctly identifies
 //! the SOS marker position for metadata replacement.
 
-use std::io::{Cursor, ErrorKind};
-
 use ntparser_core::transmeta::{parse_jpeg_bytes, JpegError, JpegParser};
 
 /// Helper to create a minimal valid JPEG with SOS
@@ -582,24 +580,25 @@ fn fill_bytes_multiple_pairs() {
     // With fix: marker detection correctly finds SOF2 after fill bytes
     let data = [
         0xFF, 0xD8, // SOI at offset 0
-        0xFF, 0xFF, // fill byte
-        0xFF, 0xFF, // fill byte
-        0xFF, 0xFF, // fill byte
-        0xFF, 0xC2, // SOF2 at offset 6
+        0xFF, 0xFF, // fill byte (positions 2-3)
+        0xFF, 0xFF, // fill byte (positions 4-5)
+        0xFF, 0xFF, // fill byte (positions 6-7)
+        0xFF, 0xC2, // SOF2 marker (FF C2 at positions 8-9)
         0x00, 0x0B, // length = 11
         0x08, 0x00, 0x01, 0x00, 0x01, 0x01, 0x01, 0x11, 0x00, // SOF2 payload (9 bytes)
-        0xFF, 0xDA, // SOS at offset 18
+        0xFF, 0xDA, // SOS at positions 21-22
         0x00, 0x08, // length = 8
         0x01, 0x01, 0x00, 0x00, 0x3F, 0x00, // SOS payload
-        0xFF, 0xD9, // EOI at offset 28
+        0xFF, 0xD9, // EOI at positions 31-32
     ];
 
     let result = parse_jpeg_bytes(data.to_vec());
     assert!(result.is_ok(), "Parsing should succeed");
     let header = result.unwrap();
     assert_eq!(header.soi_offset, 0);
-    // SOF2 at offset 6, length 2+11=13, so next marker at 19
-    // But fill bytes shift the calculation: actual sos_offset = 21
+    // SOF2 marker at position 8, length 2+11=13
+    // SOF2 segment ends at 8 + 2 + 11 = 21
+    // SOS at offset 21, length 2+8=10
     assert_eq!(header.sos_offset, 21);
     assert_eq!(header.header_end, 31); // 21 + 2 + 8 = 31
     assert_eq!(header.segment_count, 2); // SOF2 + SOS

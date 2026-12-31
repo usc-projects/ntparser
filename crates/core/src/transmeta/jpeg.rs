@@ -127,7 +127,8 @@ pub struct JpegHeader {
     pub sos_offset: u64,
     /// Offset immediately after the SOS segment (beginning of scan data).
     pub header_end: u64,
-    /// Total number of segments parsed before SOS.
+    /// Total number of segments parsed up to and including the SOS marker.
+    /// This includes SOS itself but not SOI (which is validated separately).
     pub segment_count: usize,
 }
 
