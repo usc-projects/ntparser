@@ -220,12 +220,7 @@ impl<R: Read + Seek> JpegParser<R> {
         Ok(0)
     }
 
-    /// Get the current position in the reader.
-    fn stream_position(reader: &mut R) -> Result<u64, JpegError> {
-        reader.stream_position().map_err(JpegError::from)
-    }
-
-    /// Read a marker at the given position, handling fill bytes.
+    /// Read the marker at the given position, handling fill bytes.
     fn read_marker(reader: &mut R, pos: u64) -> Result<JpegMarkerInfo, JpegError> {
         reader.seek(SeekFrom::Start(pos))?;
 
@@ -244,18 +239,25 @@ impl<R: Read + Seek> JpegParser<R> {
         // If the second byte is also 0xFF, skip these fill bytes
         // and continue reading until we find a real marker
         if buf[1] == 0xFF {
+            // Read more bytes until we find a non-0xFF byte
+            // That byte will be the actual marker code
+            let mut marker_byte = [0u8; 1];
+
+            // Position of the most recent 0xFF we read
+            // After reading buf, cursor is at pos+2, so next byte to read is at pos+2
+            let mut ff_pos = pos + 2;
+
             loop {
-                let mut byte_buf = [0u8; 1];
-                reader.read_exact(&mut byte_buf)?;
-                if byte_buf[0] != 0xFF {
-                    // After the loop, cursor is at the position AFTER the marker byte
-                    // We've read: initial 2 bytes (one 0xFF + fill byte), then one byte at a time until marker
-                    // The marker's 0xFF prefix is at (cursor - 2), marker byte is at (cursor - 1)
-                    // So the marker starts at cursor - 2
-                    let current_pos = Self::stream_position(reader)?;
-                    return Self::read_marker_length(reader, current_pos - 2, byte_buf[0]);
+                reader.read_exact(&mut marker_byte)?;
+                if marker_byte[0] != 0xFF {
+                    // Found marker byte - it's the second byte of the marker
+                    // The marker 0xFF XX starts at ff_pos (the 0xFF we tracked)
+                    let marker_pos = ff_pos;
+                    return Self::read_marker_length(reader, marker_pos, marker_byte[0]);
                 }
                 // Continue reading fill bytes - skip them
+                // Update position of last 0xFF (we just read one at current position - 1)
+                ff_pos = reader.stream_position()? - 1;
             }
         } else {
             Self::read_marker_length(reader, pos, buf[1])
@@ -300,9 +302,13 @@ impl<R: Read + Seek> JpegParser<R> {
         }
 
         // Check for overflow when calculating segment end
-        let segment_end = marker_pos.checked_add(length as u64).ok_or_else(|| {
-            JpegError::SegmentTooLarge("segment length exceeds file size".to_string())
-        })?;
+        // Length includes the 2-byte length field, so total segment = marker (2) + length
+        let segment_end = marker_pos
+            .checked_add(2)
+            .and_then(|end| end.checked_add(length as u64))
+            .ok_or_else(|| {
+                JpegError::SegmentTooLarge("segment length exceeds file size".to_string())
+            })?;
 
         // Check for truncated segment
         let file_size = Self::get_file_size(reader)?;
