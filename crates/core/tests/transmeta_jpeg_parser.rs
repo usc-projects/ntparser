@@ -912,3 +912,120 @@ fn truncated_marker_after_fill_bytes_returns_truncated() {
         err
     );
 }
+
+// ============================================================================
+// J04: Additional regression tests
+// ============================================================================
+
+/// Test that FF 00 (byte-stuffing) directly after 0xFF is rejected as InvalidMarker
+#[test]
+fn ff_00_rejected_directly() {
+    // SOI, then FF 00 in header position
+    let data = [
+        0xFF, 0xD8, // SOI
+        0xFF, 0x00, // Invalid marker (byte-stuffing in header)
+    ];
+
+    let result = parse_jpeg_bytes(data.to_vec());
+    let err = result.expect_err("Expected error for FF 00 marker");
+    match err {
+        JpegError::InvalidMarker(msg) => {
+            assert!(msg.contains("byte-stuffing") || msg.contains("0x00"));
+        }
+        _ => panic!("Expected InvalidMarker error, got {:?}", err),
+    }
+}
+
+/// Test that FF 00 after fill bytes is rejected as InvalidMarker
+#[test]
+fn ff_00_rejected_after_fill_bytes() {
+    // SOI, fill bytes, then FF 00 (byte-stuffing) in header position
+    let data = [
+        0xFF, 0xD8, // SOI
+        0xFF, 0xFF, // fill byte
+        0xFF, 0xFF, // fill byte
+        0xFF, 0x00, // Invalid marker (byte-stuffing after fill bytes)
+    ];
+
+    let result = parse_jpeg_bytes(data.to_vec());
+    let err = result.expect_err("Expected error for FF 00 marker after fill bytes");
+    match err {
+        JpegError::InvalidMarker(msg) => {
+            assert!(msg.contains("byte-stuffing") || msg.contains("0x00"));
+        }
+        _ => panic!("Expected InvalidMarker error, got {:?}", err),
+    }
+}
+
+/// Test that SOS length below 8 is rejected before reading Ns
+#[test]
+fn sos_length_below_minimum() {
+    // SOI, then SOS with invalid length = 6 (below minimum 8)
+    let data = [
+        0xFF, 0xD8, // SOI
+        0xFF, 0xDA, // SOS
+        0x00, 0x06, // length = 6 (below minimum)
+        0x01, // Ns = 1
+        0x01, // component
+        0x00, // Ss
+        0x3F, // Se
+        0x00, // Ah/Al
+    ];
+
+    let result = parse_jpeg_bytes(data.to_vec());
+    let err = result.expect_err("Expected error for SOS length below 8");
+    match err {
+        JpegError::InvalidFormat(msg) => {
+            assert!(msg.contains("below minimum"));
+        }
+        _ => panic!("Expected InvalidFormat error, got {:?}", err),
+    }
+}
+
+/// Test that COM marker (0xFE) is classified correctly
+#[test]
+fn com_marker_classification() {
+    use ntparser_core::transmeta::JpegMarker;
+
+    // Test COM marker classification
+    let marker = JpegMarker::from_code(0xFE);
+    assert_eq!(marker, JpegMarker::Com, "0xFE should be classified as COM");
+}
+
+/// Test SOF marker classification coverage
+#[test]
+fn sof_variants_complete_coverage() {
+    use ntparser_core::transmeta::JpegMarker;
+
+    // C0-C3 should be SOF
+    for code in [0xC0u16, 0xC1u16, 0xC2u16, 0xC3u16] {
+        let marker = JpegMarker::from_code(code);
+        assert_eq!(marker, JpegMarker::Sof, "0x{:02X} should be SOF", code);
+    }
+
+    // C5-C7 should be SOF (not Other/DAC/etc)
+    for code in [0xC5u16, 0xC6u16, 0xC7u16] {
+        let marker = JpegMarker::from_code(code);
+        assert_eq!(marker, JpegMarker::Sof, "0x{:02X} should be SOF", code);
+    }
+
+    // C8 should NOT be SOF
+    let marker = JpegMarker::from_code(0xC8);
+    assert!(marker != JpegMarker::Sof, "0xC8 should NOT be SOF");
+
+    // C9-CB should be SOF
+    for code in [0xC9u16, 0xCAu16, 0xCBu16] {
+        let marker = JpegMarker::from_code(code);
+        assert_eq!(marker, JpegMarker::Sof, "0x{:02X} should be SOF", code);
+    }
+
+    // CC should NOT be SOF
+    let marker = JpegMarker::from_code(0xCC);
+    assert!(marker != JpegMarker::Sof, "0xCC should NOT be SOF");
+
+    // CD-CF should be SOF
+    for code in [0xCDu16, 0xCEu16, 0xCFu16] {
+        let marker = JpegMarker::from_code(code);
+        assert_eq!(marker, JpegMarker::Sof, "0x{:02X} should be SOF", code);
+    }
+}

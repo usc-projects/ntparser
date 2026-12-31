@@ -44,7 +44,7 @@ pub enum JpegMarker {
 
 impl JpegMarker {
     /// Parse a JPEG marker from the given marker code.
-    fn from_code(code: u16) -> Self {
+    pub fn from_code(code: u16) -> Self {
         match code {
             0xD8 => JpegMarker::Soi,
             0xD9 => JpegMarker::Eoi,
@@ -61,6 +61,7 @@ impl JpegMarker {
             0xDD => JpegMarker::Dr, // DRI (Define Restart Interval)
             0x01 => JpegMarker::Tem,
             0xE0..=0xEF => JpegMarker::App((code - 0xE0) as u8),
+            0xFE => JpegMarker::Com, // COM (Comment)
             _ => JpegMarker::Other(code),
         }
     }
@@ -326,6 +327,14 @@ impl<R: Read + Seek> JpegParser<R> {
         marker_pos: u64,
         marker_byte: u8,
     ) -> Result<(JpegMarkerInfo, Option<u16>), JpegError> {
+        // Reject FF 00 (byte-stuffing) as invalid marker in header
+        if marker_byte == 0x00 {
+            return Err(JpegError::InvalidMarker(format!(
+                "Byte-stuffing 0xFF 0x00 at offset {} is not valid in JPEG header",
+                marker_pos
+            )));
+        }
+
         let marker = JpegMarker::from_code(marker_byte as u16);
 
         // SOI, EOI, RST, and TEM markers are standalone (no length field)
@@ -449,11 +458,12 @@ impl<R: Read + Seek> JpegParser<R> {
         // - Se (1 byte): end of spectral selection
         // - Ah/Al (1 byte): approximation bits
         // Total minimum: 1 + 2 + 3 = 6 bytes (but only after length field)
+        // Minimum total length = 2 (length field) + 6 = 8 for Ns=1
 
-        // Length must be at least 2 (just the length field itself)
-        if length < 2 {
+        // Reject SOS lengths below 8 (minimum valid length for Ns=1)
+        if length < 8 {
             return Err(JpegError::InvalidFormat(format!(
-                "SOS marker length {} is too small at offset {}",
+                "SOS marker length {} is below minimum 8 at offset {}",
                 length, marker_pos
             )));
         }
@@ -571,25 +581,36 @@ mod tests {
     #[test]
     fn test_parse_minimal_jpeg() {
         // Minimal JPEG: SOI, SOF2, SOS, EOI
+        // SOF2 structure for Nf=1 (per T.81 Annex B):
+        // - P: 1 byte
+        // - Y: 2 bytes
+        // - X: 2 bytes
+        // - Nf: 1 byte
+        // - For each component: Cs(1) + Tq(1) + HiVi(1) = 3 bytes
+        // Total payload: 9 bytes, Lf = 2 + 9 = 11
+        //
         // SOI: offset 0
-        // SOF2 at offset 2, length = 2+11 = 13 bytes (from 2 to 15 exclusive)
-        // SOS at offset 15, length = 2+8 = 10 bytes
+        // SOF2 at 2, ends at 2+2+11=15
+        // SOS at 15, Ls=8, ends at 15+2+8=25
         let jpeg_data = [
             0xFF, 0xD8, // SOI at offset 0
             0xFF, 0xC2, // SOF2 at offset 2
-            0x00, 0x0B, // length = 11 (total segment = 2 + 11 = 13 bytes, ends at 15)
-            0x08, // length = 8 (precision)
-            0x00, 0x01, // height = 1
-            0x00, 0x01, // width = 1
-            0x01, // components = 1
-            0x01, 0x11, 0x00, // component 1
+            0x00, 0x0B, // Lf = 11 (2 length field + 9 payload)
+            0x08, // P = 8 (precision)
+            0x00, 0x01, // Y = 1 (height)
+            0x00, 0x01, // X = 1 (width)
+            0x01, // Nf = 1 (number of components)
+            0x01, // Cs = 1 (component selector)
+            0x11, // Tq = 0x11 (quantization table)
+            0x00, // HiVi = 0x00 (packed Hi and Vi)
             0xFF, 0xDA, // SOS at offset 15
-            0x00, 0x08, // length = 8 (total segment = 2 + 8 = 10 bytes, ends at 25)
-            0x01, // selectors = 1
-            0x01, // component 1
-            0x00, // Ss, Se
-            0x00, 0x3F, // Ah, Al
-            0x00, // spectral selection
+            0x00, 0x08, // Ls = 8 (6 + 2*1 = 8)
+            0x01, // Ns = 1
+            0x01, // Cs = 1
+            0x11, // Tasse = 0x11
+            0x00, // Ss
+            0x3F, // Se
+            0x00, // Ah/Al
             0xFF, 0xD9, // EOI at offset 25
         ];
 
