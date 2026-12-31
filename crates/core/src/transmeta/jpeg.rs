@@ -244,8 +244,9 @@ impl<R: Read + Seek> JpegParser<R> {
             let mut marker_byte = [0u8; 1];
 
             // Position of the most recent 0xFF we read
-            // After reading buf, cursor is at pos+2, so next byte to read is at pos+2
-            let mut ff_pos = pos + 2;
+            // After reading buf (FF XX), cursor is at pos+2
+            // We've read the initial 0xFF, so the last 0xFF position is pos+1
+            let mut ff_pos = pos + 1;
 
             loop {
                 reader.read_exact(&mut marker_byte)?;
