@@ -143,22 +143,15 @@ struct JpegMarkerInfo {
 pub struct JpegParser<R> {
     /// Reader for the JPEG data.
     reader: R,
-    /// Maximum header size to process (64 KiB).
-    max_header_size: u64,
 }
 
 impl<R: Read + Seek> JpegParser<R> {
-    const DEFAULT_MAX_HEADER_SIZE: u64 = 65536;
-
     /// Create a new JPEG parser from a reader.
     ///
     /// This operates directly on the supplied reader without copying
     /// the entire file into memory.
     pub fn new(reader: R) -> Self {
-        Self {
-            reader,
-            max_header_size: Self::DEFAULT_MAX_HEADER_SIZE,
-        }
+        Self { reader }
     }
 
     /// Parse the JPEG and find the first SOS marker.
@@ -207,12 +200,6 @@ impl<R: Read + Seek> JpegParser<R> {
                     }
                     segment_count += 1;
                 }
-            }
-
-            // Check bounds
-            if position > self.max_header_size {
-                // Don't fail here - the header could legitimately be larger
-                // but we've hit our processing limit
             }
         }
     }
@@ -343,10 +330,13 @@ impl<R: Read + Seek> JpegParser<R> {
     }
 }
 
-/// Create a JPEG parser from bytes (convenience wrapper).
-/// This is specialized for Cursor<Vec<u8>> as the reader type.
-pub fn create_parser_from_bytes(data: Vec<u8>) -> JpegParser<Cursor<Vec<u8>>> {
-    JpegParser::new(Cursor::new(data))
+impl JpegParser<Cursor<Vec<u8>>> {
+    /// Create a new JPEG parser from bytes (convenience wrapper).
+    pub fn from_bytes(data: Vec<u8>) -> Self {
+        Self {
+            reader: Cursor::new(data),
+        }
+    }
 }
 
 /// Parse JPEG header from a reader.
@@ -361,7 +351,7 @@ pub fn parse_jpeg<R: Read + Seek>(reader: R) -> Result<JpegHeader, JpegError> {
 
 /// Parse JPEG header from bytes.
 pub fn parse_jpeg_bytes(data: Vec<u8>) -> Result<JpegHeader, JpegError> {
-    create_parser_from_bytes(data).parse()
+    JpegParser::from_bytes(data).parse()
 }
 
 /// Parse JPEG header from a file path.
@@ -504,7 +494,7 @@ mod tests {
         }
     }
 
-    /// Test that parsing with a counting reader proves we don't read past SOS
+    /// Test that parsing with a counting_reader proves we don't read past SOS
     /// with a large entropy tail at the end
     #[test]
     fn counting_reader_does_not_read_past_sos() {
@@ -628,6 +618,22 @@ mod tests {
             "Parser read {} bytes for a 500KB file - should not read entire entropy tail!",
             bytes_read
         );
+    }
+
+    /// Test that JpegParser::from_bytes() works as expected
+    #[test]
+    fn parser_from_bytes_direct() {
+        let jpeg_data = [
+            0xFF, 0xD8, // SOI
+            0xFF, 0xC2, // SOF2
+            0x00, 0x0B, 0x08, 0x00, 0x01, 0x00, 0x01, 0x01, 0x01, 0x11, 0x00, 0xFF,
+            0xDA, // SOS
+            0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3F, 0x00, 0xFF, 0xD9, // EOI
+        ];
+
+        let parser = JpegParser::from_bytes(jpeg_data.to_vec());
+        let result = parser.parse();
+        assert!(result.is_ok());
     }
 
     /// Test that from_bytes() still works as expected
