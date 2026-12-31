@@ -52,9 +52,13 @@ impl JpegMarker {
             0xDB => JpegMarker::Dqt,
             0xC0..=0xC3 => JpegMarker::Sof,
             0xC4 => JpegMarker::Dht,
-            0xFE => JpegMarker::Com,
+            0xC5..=0xC7 => JpegMarker::Sof, // SOF variants per user spec
+            0xC8 => JpegMarker::Other(code), // Not SOF per user spec
+            0xC9..=0xCB => JpegMarker::Sof, // SOF variants per user spec
+            0xCC => JpegMarker::Other(code), // Not SOF per user spec
+            0xCD..=0xCF => JpegMarker::Sof, // SOF variants per user spec
             0xD0..=0xD7 => JpegMarker::Rst((code & 0x07) as u8),
-            0xDD => JpegMarker::Dr,
+            0xDD => JpegMarker::Dr, // DRI (Define Restart Interval)
             0x01 => JpegMarker::Tem,
             0xE0..=0xEF => JpegMarker::App((code - 0xE0) as u8),
             _ => JpegMarker::Other(code),
@@ -181,15 +185,21 @@ impl<R: Read + Seek> JpegParser<R> {
 
         loop {
             // Read the marker
-            let marker_info = Self::read_marker(&mut self.reader, position)?;
+            let (marker_info, sos_length) = Self::read_marker(&mut self.reader, position)?;
 
             match marker_info.marker {
                 JpegMarker::Sos => {
+                    // Validate SOS structure
+                    let segment_end = Self::validate_sos_structure(
+                        &mut self.reader,
+                        marker_info.offset,
+                        sos_length.expect("SOS should have length"),
+                    )?;
                     // Return immediately upon finding SOS
                     return Ok(JpegHeader {
                         soi_offset,
                         sos_offset: marker_info.offset,
-                        header_end: marker_info.segment_end,
+                        header_end: segment_end,
                         segment_count: segment_count + 1,
                     });
                 }
@@ -204,9 +214,18 @@ impl<R: Read + Seek> JpegParser<R> {
                     ));
                 }
                 JpegMarker::Rst(_) => {
-                    // RST markers are standalone, they don't have length
-                    segment_count += 1;
-                    position = marker_info.segment_end;
+                    // RST markers before SOS are invalid per T.81
+                    // RST markers only appear in entropy-coded data after SOS
+                    return Err(JpegError::InvalidFormat(
+                        "RST marker found before SOS (restart markers only valid in entropy data)"
+                            .to_string(),
+                    ));
+                }
+                JpegMarker::Tem => {
+                    // TEM marker before SOS is invalid (rare but can occur)
+                    return Err(JpegError::InvalidFormat(
+                        "TEM marker found before SOS".to_string(),
+                    ));
                 }
                 _ => {
                     // Use cached segment_end for advancement
@@ -238,7 +257,9 @@ impl<R: Read + Seek> JpegParser<R> {
     }
 
     /// Read the marker at the given position, handling fill bytes.
-    fn read_marker(reader: &mut R, pos: u64) -> Result<JpegMarkerInfo, JpegError> {
+    /// Returns marker info for standalone markers (SOI, EOI, RST, TEM, SOS) without reading segment data.
+    /// For SOS, the segment is read and validated separately by validate_sos_structure.
+    fn read_marker(reader: &mut R, pos: u64) -> Result<(JpegMarkerInfo, Option<u16>), JpegError> {
         reader
             .seek(SeekFrom::Start(pos))
             .map_err(|e| JpegMarkerInfo::io_error_to_jpeg(e, "failed to seek to marker"))?;
@@ -253,6 +274,14 @@ impl<R: Read + Seek> JpegParser<R> {
             return Err(JpegError::InvalidMarker(format!(
                 "Expected 0xFF at offset {}, found 0x{:02X}",
                 pos, buf[0]
+            )));
+        }
+
+        // Reject FF 00 (byte-stuffing) as invalid marker in header
+        if buf[1] == 0x00 {
+            return Err(JpegError::InvalidMarker(format!(
+                "Byte-stuffing 0xFF 0x00 at offset {} is not valid in JPEG header",
+                pos
             )));
         }
 
@@ -291,11 +320,12 @@ impl<R: Read + Seek> JpegParser<R> {
     }
 
     /// Read the marker and its length field.
+    /// Returns (JpegMarkerInfo, optional length) where length is provided for SOS validation.
     fn read_marker_length(
         reader: &mut R,
         marker_pos: u64,
         marker_byte: u8,
-    ) -> Result<JpegMarkerInfo, JpegError> {
+    ) -> Result<(JpegMarkerInfo, Option<u16>), JpegError> {
         let marker = JpegMarker::from_code(marker_byte as u16);
 
         // SOI, EOI, RST, and TEM markers are standalone (no length field)
@@ -303,15 +333,56 @@ impl<R: Read + Seek> JpegParser<R> {
             || marker == JpegMarker::Eoi
             || matches!(marker, JpegMarker::Rst(_) | JpegMarker::Tem)
         {
-            return Ok(JpegMarkerInfo {
-                marker,
-                offset: marker_pos,
-                length: 0,
-                has_length: false,
-                segment_end: marker_pos + 2,
-            });
+            return Ok((
+                JpegMarkerInfo {
+                    marker,
+                    offset: marker_pos,
+                    length: 0,
+                    has_length: false,
+                    segment_end: marker_pos + 2,
+                },
+                None,
+            ));
         }
 
+        // SOS needs special handling - read length but don't read rest of segment
+        if marker == JpegMarker::Sos {
+            // Read length (2 bytes, big-endian, includes length field itself)
+            let mut len_buf = [0u8; 2];
+            reader.read_exact(&mut len_buf).map_err(|e| {
+                JpegMarkerInfo::io_error_to_jpeg(e, "failed to read marker length field")
+            })?;
+
+            let length = u16::from_be_bytes(len_buf);
+
+            if length < 2 {
+                return Err(JpegError::InvalidFormat(format!(
+                    "invalid marker length {} at offset {}",
+                    length, marker_pos
+                )));
+            }
+
+            // For SOS, return the length so validate_sos_structure can read the segment
+            let segment_end = marker_pos
+                .checked_add(2)
+                .and_then(|end| end.checked_add(length as u64))
+                .ok_or_else(|| {
+                    JpegError::SegmentTooLarge("segment length exceeds file size".to_string())
+                })?;
+
+            return Ok((
+                JpegMarkerInfo {
+                    marker,
+                    offset: marker_pos,
+                    length,
+                    has_length: true,
+                    segment_end,
+                },
+                Some(length),
+            ));
+        }
+
+        // For other markers, read the full segment
         // Read length (2 bytes, big-endian, includes length field itself)
         let mut len_buf = [0u8; 2];
         reader.read_exact(&mut len_buf).map_err(|e| {
@@ -328,8 +399,11 @@ impl<R: Read + Seek> JpegParser<R> {
             )));
         }
 
-        // Check for overflow when calculating segment end
-        // Length includes the 2-byte length field, so total segment = marker (2) + length
+        // For other markers, skip reading the segment (we don't need the content for finding SOS)
+        // But we must validate the segment exists and isn't truncated
+
+        // Check for truncated segment
+        let file_size = Self::get_file_size(reader)?;
         let segment_end = marker_pos
             .checked_add(2)
             .and_then(|end| end.checked_add(length as u64))
@@ -337,22 +411,104 @@ impl<R: Read + Seek> JpegParser<R> {
                 JpegError::SegmentTooLarge("segment length exceeds file size".to_string())
             })?;
 
-        // Check for truncated segment
-        let file_size = Self::get_file_size(reader)?;
-
         if segment_end > file_size {
             return Err(JpegError::Truncated(
                 "segment extends beyond file size".to_string(),
             ));
         }
 
-        Ok(JpegMarkerInfo {
-            marker,
-            offset: marker_pos,
-            length,
-            has_length: true,
-            segment_end,
-        })
+        // Seek past the segment to the next marker position
+        // We want our position to be at segment_end for the next iteration
+        reader
+            .seek(SeekFrom::Start(segment_end))
+            .map_err(|e| JpegMarkerInfo::io_error_to_jpeg(e, "failed to seek past segment"))?;
+
+        Ok((
+            JpegMarkerInfo {
+                marker,
+                offset: marker_pos,
+                length,
+                has_length: true,
+                segment_end,
+            },
+            None,
+        ))
+    }
+
+    /// Validate SOS structure for proper Ns and Ls values.
+    /// Returns the segment_end on success, or an error on validation failure.
+    fn validate_sos_structure(
+        reader: &mut R,
+        marker_pos: u64,
+        length: u16,
+    ) -> Result<u64, JpegError> {
+        // SOS minimum structure after length field:
+        // - Ns (1 byte): number of components (1-4)
+        // - Ns * 2 bytes: component selectors and successors
+        // - Ss (1 byte): start of spectral selection
+        // - Se (1 byte): end of spectral selection
+        // - Ah/Al (1 byte): approximation bits
+        // Total minimum: 1 + 2 + 3 = 6 bytes (but only after length field)
+
+        // Length must be at least 2 (just the length field itself)
+        if length < 2 {
+            return Err(JpegError::InvalidFormat(format!(
+                "SOS marker length {} is too small at offset {}",
+                length, marker_pos
+            )));
+        }
+
+        // Calculate the total payload size after the length field
+        let payload_size = (length - 2) as usize;
+
+        // Read Ns (number of components in scan)
+        let mut ns_buf = [0u8; 1];
+        reader
+            .read_exact(&mut ns_buf)
+            .map_err(|e| JpegMarkerInfo::io_error_to_jpeg(e, "failed to read SOS Ns field"))?;
+
+        let ns = ns_buf[0];
+
+        // Ns must be in range 1-4 per T.81
+        if !(1..=4).contains(&ns) {
+            return Err(JpegError::InvalidFormat(format!(
+                "SOS marker Ns={} out of valid range 1-4 at offset {}",
+                ns, marker_pos
+            )));
+        }
+
+        // Calculate expected length: 2 (length field) + 1 (Ns) + 2*ns (component specs) + 3 (Ss, Se, Ah/Al)
+        // Ls = 6 + 2*Ns per T.81
+        let expected_length = 6 + 2 * ns as u16;
+
+        if length != expected_length {
+            return Err(JpegError::InvalidFormat(format!(
+                "SOS marker length={} does not equal expected 6+2*Ns={} at offset {}",
+                length, expected_length, marker_pos
+            )));
+        }
+
+        // Read the remaining payload: (Ns * 2) component specs + Ss + Se + AhAl
+        // Total remaining bytes = payload_size - 1 (for Ns)
+        let remaining_bytes = payload_size - 1;
+        if remaining_bytes > 0 {
+            let mut payload = vec![0u8; remaining_bytes];
+            reader
+                .read_exact(&mut payload)
+                .map_err(|e| JpegMarkerInfo::io_error_to_jpeg(e, "failed to read SOS payload"))?;
+        }
+
+        // Check for truncated segment
+        let file_size = Self::get_file_size(reader)?;
+        let segment_end = marker_pos + 2 + length as u64;
+
+        if segment_end > file_size {
+            return Err(JpegError::Truncated(
+                "SOS segment extends beyond file size".to_string(),
+            ));
+        }
+
+        Ok(segment_end)
     }
 
     /// Get the total file size.
