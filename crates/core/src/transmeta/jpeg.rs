@@ -601,7 +601,7 @@ mod tests {
             0x00, 0x01, // X = 1 (width)
             0x01, // Nf = 1 (number of components)
             0x01, // Cs = 1 (component selector)
-            0x11, // Tq = 0x11 (quantization table)
+            0x11, // Tq = 0x11 (quantization table index)
             0x00, // HiVi = 0x00 (packed Hi and Vi)
             0xFF, 0xDA, // SOS at offset 15
             0x00, 0x08, // Ls = 8 (6 + 2*1 = 8)

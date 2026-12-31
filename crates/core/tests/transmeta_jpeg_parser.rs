@@ -446,16 +446,16 @@ fn large_header_exceeds_64k() {
     }
 
     // Add SOF2 with correct length for single component
-    // For Nf=1: Ls = 2 (length) + 1(P) + 2(H) + 2(W) + 1(Nf) + 2(C) = 10 bytes
+    // For Nf=1: Ls = 2 (length) + 1(P) + 2(H) + 2(W) + 1(Nf) + 3(Cs+HiVi+Tq) = 11 bytes
     data.extend(&[
         0xFF, 0xC2, // SOF2
         0x00,
-        0x0A, // length = 10 (precision + height + width + Nf + 1 component = 8 bytes payload + 2 length)
+        0x0B, // length = 11 (precision + height + width + Nf + 1 component = 9 bytes payload + 2 length)
         0x08, // precision = 8
         0x00, 0x01, // height = 1
         0x00, 0x01, // width = 1
         0x01, // Nf = 1
-        0x01, 0x11, // component 1: selector=1, Tq=0x11
+        0x01, 0x11, 0x00, // component 1: Cs=1, HiVi=0x11, Tq=0x00
     ]);
 
     // Add SOS with correct length
@@ -472,6 +472,8 @@ fn large_header_exceeds_64k() {
     let result = parse_jpeg_bytes(data);
     assert!(result.is_ok());
     let header = result.unwrap();
+    // After 5000 APP0 segments (5000 * 14 = 70000 bytes), SOF2 at 70000 + 2 = 70002
+    // SOF2 length 11, so SOS at 70002 + 2 + 11 = 70015
     assert!(header.sos_offset > 64 * 1024); // SOS is beyond 64 KiB
 }
 
@@ -491,14 +493,14 @@ fn jfif_app0_segment() {
         // Total APP0 payload: 5+2+1+2+2+2 = 14 bytes after length field
         // APP0 ends at: 2 + 2 + 16 = 20
         0xFF, 0xC0, // SOF0 at offset 20
-        0x00, 0x0A, // length = 10 (2 length + 8 payload = 10)
+        0x00, 0x0B, // length = 11 (2 length + 9 payload)
         0x08, // precision = 8
         0x00, 0x20, // height = 32
         0x00, 0x20, // width = 32
         0x01, // components = 1
-        0x22, 0x11, // component 1: sampling, quantization table
-        // SOF0 ends at: 20 + 10 = 30
-        0xFF, 0xDA, // SOS at offset 30
+        0x22, 0x11, 0x11, // component 1: Cs=0x22, Tq=0x11, HiVi=0x11 (1:1 sampling)
+        // SOF0 ends at: 20 + 2 + 11 = 33
+        0xFF, 0xDA, // SOS at offset 33
         0x00, 0x08, // length = 8 (for Ns=1: 6+2*1 = 8)
         0x01, // Ns = 1
         0x01, 0x11, // component 1: selector=1, Tasse=0x11
@@ -527,21 +529,21 @@ fn com_segment_before_sos() {
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // 6 padding bytes to make 12 total (6 bytes)
         // COM ends at: 2 + 2 + 14 = 18
         0xFF, 0xC2, // SOF2 at offset 18 (2 bytes)
-        0x00, 0x0A, // length = 10 (2 length + 8 payload = 10) (2 bytes)
+        0x00, 0x0B, // length = 11 (2 length + 9 payload) (2 bytes)
         0x08, // precision = 8 (1 byte)
         0x00, 0x01, // height = 1 (2 bytes)
         0x00, 0x01, // width = 1 (2 bytes)
         0x01, // Nf = 1 (1 byte)
-        0x01, 0x11, // component 1: selector=1, Tq=0x11 (2 bytes)
-        // SOF2 ends at: 18 + 2 + 10 = 30
-        0xFF, 0xDA, // SOS at offset 30 (2 bytes)
+        0x01, 0x11, 0x00, // component 1: Cs=1, Tq=0x11, HiVi=0x00 (2 bytes)
+        // SOF2 ends at: 18 + 2 + 11 = 31
+        0xFF, 0xDA, // SOS at offset 31 (2 bytes)
         0x00, 0x08, // length = 8 (6 + 2*1 = 8) (2 bytes)
         0x01, // Ns = 1 (1 byte)
         0x01, 0x11, // component 1: selector=1, Tasse=0x11 (2 bytes)
         0x00, // Ss (1 byte)
         0x3F, // Se (1 byte)
         0x00, // Ah/Al (1 byte)
-              // SOS ends at: 30 + 2 + 8 = 40
+              // SOS ends at: 31 + 2 + 8 = 41
     ];
 
     let result = parse_jpeg_bytes(data.to_vec());
@@ -553,24 +555,24 @@ fn com_segment_before_sos() {
 #[test]
 fn sof_variants() {
     // Test different SOF marker variants (SOF0, SOF1, SOF2, SOF3)
-    // For Nf=1 component: SOF payload = 1(prec) + 2(h) + 2(w) + 1(Nf) + 2(comp) = 8 bytes
-    // So SOF length should be 10 (2 + 8)
+    // For Nf=1 component: SOF payload = 1(prec) + 2(h) + 2(w) + 1(Nf) + 3(comp) = 9 bytes
+    // So SOF length should be 11 (2 + 9)
     let sof_markers = [0xC0u8, 0xC1u8, 0xC2u8, 0xC3u8];
 
     for &sof_marker in &sof_markers {
-        // SOI (2 bytes) + SOF marker (2) + SOF length (2) + SOF payload (8) = 14 bytes
-        // SOS at offset 14
+        // SOI (2 bytes) + SOF marker (2) + SOF length (2) + SOF payload (9) = 15 bytes
+        // SOS at offset 15
         let data = [
             0xFF, 0xD8, // SOI at offset 0
             0xFF, sof_marker, // SOF at offset 2
             0x00,
-            0x0A, // length = 10 (precision + height + width + Nf + 1 component = 8 bytes payload + 2 length)
+            0x0B, // length = 11 (precision + height + width + Nf + 1 component = 9 bytes payload + 2 length)
             0x08, // precision = 8
             0x00, 0x01, // height = 1
             0x00, 0x01, // width = 1
             0x01, // Nf = 1
-            0x01, 0x11, // component 1: selector=1, Tq=0x11
-            0xFF, 0xDA, // SOS at offset 14
+            0x01, 0x11, 0x00, // component 1: Cs=1, Tq=0x11, HiVi=0x00
+            0xFF, 0xDA, // SOS at offset 15
             0x00, 0x08, // length = 8 (for Ns=1: 6+2*1 = 8)
             0x01, // Ns = 1
             0x01, 0x11, // component 1: selector=1, Tasse=0x11
@@ -596,27 +598,30 @@ fn fill_bytes_single_pair() {
     // Offset 2-3: Fill byte pair (FF FF)
     // Offset 4-5: SOF2 marker (FF C2) - marker starts at offset 4
     // After fix: parser finds marker at offset 4 (the FF in FF C2)
-    // SOF2 length = 10, so SOS at 4 + 2 + 10 = 16
-    // SOS length = 8, so header_end at 16 + 2 + 8 = 26
+    // SOF2 length = 11, so SOS at 4 + 2 + 11 = 17
+    // SOS length = 8, so header_end at 17 + 2 + 8 = 27
     let data = [
         0xFF, 0xD8, // SOI at offset 0
         0xFF, 0xFF, // fill byte - parser will look for marker starting from position 3
         0xFF, 0xC2, // SOF2 - marker starts at offset 4
-        0x00, 0x0A, // length = 10 (not 11, to get exact sos_offset = 16)
-        0x08, 0x00, 0x01, 0x00, 0x01, 0x01, 0x00,
-        0x00, // SOF2 payload (8 bytes for length=10)
-        0xFF, 0xDA, // SOS at offset 16
+        0x00, 0x0B, // length = 11 (Cs + Tq + HiVi = 3 bytes component)
+        0x08, // P = 8
+        0x00, 0x01, // height = 1
+        0x00, 0x01, // width = 1
+        0x01, // Nf = 1
+        0x01, 0x11, 0x00, // component: Cs=1, Tq=0x11, HiVi=0x00
+        0xFF, 0xDA, // SOS at offset 17
         0x00, 0x08, // length = 8
         0x01, 0x01, 0x00, 0x00, 0x3F, 0x00, // SOS payload
-        0xFF, 0xD9, // EOI at offset 26
+        0xFF, 0xD9, // EOI at offset 27
     ];
 
     let result = parse_jpeg_bytes(data.to_vec());
     assert!(result.is_ok(), "Parsing should succeed");
     let header = result.unwrap();
     assert_eq!(header.soi_offset, 0);
-    assert_eq!(header.sos_offset, 16);
-    assert_eq!(header.header_end, 26);
+    assert_eq!(header.sos_offset, 17);
+    assert_eq!(header.header_end, 27);
     assert_eq!(header.segment_count, 2); // SOF2 + SOS
 }
 
