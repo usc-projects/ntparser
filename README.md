@@ -164,18 +164,10 @@ into this repository.
 
 ## Authors
 
-- **Project concept, initial Python coding, country flags update** —
-  Klorus X.
-- **Python coding assistant** —
-  Copilot (Microsoft).
-- **Country flags list** —
-  Pretender.
-- **Rust product manager and maintainer** —
+- **Project concept, product direction and original Python application** —
   Peter Sølvert.
 - **Initial Rust migration foundation and repository documentation** —
   GPT-6 (OpenAI).
-- **Rust coding and testing** —
-  Laguna XS 2.1 (Poolside).
 
 Contributors should be credited for accepted work in accordance with the
 [contributor attribution policy](CONTRIBUTING.md#contributor-attribution).
