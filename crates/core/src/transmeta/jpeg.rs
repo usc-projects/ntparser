@@ -13,12 +13,6 @@ use std::io::{Cursor, Read, Seek, SeekFrom};
 
 use super::error::JpegError;
 
-/// Combined trait for Read + Seek operations.
-/// Required because trait objects can only have one non-auto trait.
-pub trait ReadSeek: Read + Seek {}
-
-impl<T: Read + Seek> ReadSeek for T {}
-
 /// JPEG marker codes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum JpegMarker {
@@ -137,33 +131,32 @@ pub struct JpegHeader {
     pub segment_count: usize,
 }
 
+/// Internal struct for marker info during parsing.
+struct JpegMarkerInfo {
+    marker: JpegMarker,
+    offset: u64,
+    length: u16,
+    has_length: bool,
+}
+
 /// JPEG parser for finding the SOS marker position.
-pub struct JpegParser {
+pub struct JpegParser<R> {
     /// Reader for the JPEG data.
-    reader: Box<dyn ReadSeek>,
+    reader: R,
     /// Maximum header size to process (64 KiB).
     max_header_size: u64,
 }
 
-impl JpegParser {
-    /// Maximum header size (64 KiB) - based on empirical testing.
+impl<R: Read + Seek> JpegParser<R> {
     const DEFAULT_MAX_HEADER_SIZE: u64 = 65536;
 
     /// Create a new JPEG parser from a reader.
     ///
     /// This operates directly on the supplied reader without copying
     /// the entire file into memory.
-    pub fn new<R: Read + Seek + 'static>(reader: R) -> Result<Self, JpegError> {
-        Ok(Self {
-            reader: Box::new(reader),
-            max_header_size: Self::DEFAULT_MAX_HEADER_SIZE,
-        })
-    }
-
-    /// Create a new JPEG parser from bytes (convenience wrapper).
-    pub fn from_bytes(data: Vec<u8>) -> Self {
+    pub fn new(reader: R) -> Self {
         Self {
-            reader: Box::new(Cursor::new(data)),
+            reader,
             max_header_size: Self::DEFAULT_MAX_HEADER_SIZE,
         }
     }
@@ -225,7 +218,7 @@ impl JpegParser {
     }
 
     /// Validate that the file starts with SOI marker at offset 0.
-    fn validate_soi(reader: &mut Box<dyn ReadSeek>) -> Result<u64, JpegError> {
+    fn validate_soi(reader: &mut R) -> Result<u64, JpegError> {
         reader.seek(SeekFrom::Start(0))?;
         let mut buf = [0u8; 2];
         reader.read_exact(&mut buf)?;
@@ -241,12 +234,12 @@ impl JpegParser {
     }
 
     /// Get the current position in the reader.
-    fn stream_position(reader: &mut Box<dyn ReadSeek>) -> Result<u64, JpegError> {
+    fn stream_position(reader: &mut R) -> Result<u64, JpegError> {
         reader.stream_position().map_err(JpegError::from)
     }
 
     /// Read a marker at the given position, handling fill bytes.
-    fn read_marker(reader: &mut Box<dyn ReadSeek>, pos: u64) -> Result<JpegMarkerInfo, JpegError> {
+    fn read_marker(reader: &mut R, pos: u64) -> Result<JpegMarkerInfo, JpegError> {
         reader.seek(SeekFrom::Start(pos))?;
 
         // Read the marker prefix (FF and marker code)
@@ -284,7 +277,7 @@ impl JpegParser {
 
     /// Read the marker and its length field.
     fn read_marker_length(
-        reader: &mut Box<dyn ReadSeek>,
+        reader: &mut R,
         marker_pos: u64,
         marker_byte: u8,
     ) -> Result<JpegMarkerInfo, JpegError> {
@@ -342,7 +335,7 @@ impl JpegParser {
     }
 
     /// Get the total file size.
-    fn get_file_size(reader: &mut Box<dyn ReadSeek>) -> Result<u64, JpegError> {
+    fn get_file_size(reader: &mut R) -> Result<u64, JpegError> {
         let current_pos = reader.stream_position()?;
         let size = reader.seek(SeekFrom::End(0))?;
         reader.seek(SeekFrom::Start(current_pos))?;
@@ -350,12 +343,10 @@ impl JpegParser {
     }
 }
 
-/// Internal struct for marker info during parsing.
-struct JpegMarkerInfo {
-    marker: JpegMarker,
-    offset: u64,
-    length: u16,
-    has_length: bool,
+/// Create a JPEG parser from bytes (convenience wrapper).
+/// This is specialized for Cursor<Vec<u8>> as the reader type.
+pub fn create_parser_from_bytes(data: Vec<u8>) -> JpegParser<Cursor<Vec<u8>>> {
+    JpegParser::new(Cursor::new(data))
 }
 
 /// Parse JPEG header from a reader.
@@ -363,15 +354,14 @@ struct JpegMarkerInfo {
 /// Returns the offsets needed for metadata replacement:
 /// - `sos_offset`: Where the first SOS marker begins (0xFFDA)
 /// - `header_end`: Offset immediately after the SOS segment
-#[cfg(test)]
 #[allow(dead_code)]
-pub fn parse_jpeg<R: Read + Seek + 'static>(reader: R) -> Result<JpegHeader, JpegError> {
-    JpegParser::new(reader).and_then(|p| p.parse())
+pub fn parse_jpeg<R: Read + Seek>(reader: R) -> Result<JpegHeader, JpegError> {
+    JpegParser::new(reader).parse()
 }
 
 /// Parse JPEG header from bytes.
 pub fn parse_jpeg_bytes(data: Vec<u8>) -> Result<JpegHeader, JpegError> {
-    JpegParser::from_bytes(data).parse()
+    create_parser_from_bytes(data).parse()
 }
 
 /// Parse JPEG header from a file path.
@@ -389,6 +379,8 @@ pub fn parse_jpeg_from_path(path: &std::path::Path) -> Result<JpegHeader, JpegEr
 mod tests {
     use super::*;
     use std::io::Cursor;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
 
     #[test]
     fn test_parse_minimal_jpeg() {
@@ -474,40 +466,39 @@ mod tests {
     }
 
     /// Counting reader that tracks bytes read and positions seen
-    struct CountingReader<R> {
-        inner: R,
-        bytes_read: usize,
+    /// Uses Arc<AtomicUsize> for shared state after parse completes
+    struct CountingReader {
+        inner: Cursor<Vec<u8>>,
+        bytes_read: Arc<AtomicUsize>,
     }
 
-    impl<R: Read + Seek> CountingReader<R> {
-        fn new(inner: R) -> Self {
-            Self {
-                inner,
-                bytes_read: 0,
-            }
-        }
-
-        #[allow(dead_code)]
-        fn bytes_read(&self) -> usize {
-            self.bytes_read
+    impl CountingReader {
+        fn new(data: Vec<u8>) -> (Self, Arc<AtomicUsize>) {
+            let bytes_read = Arc::new(AtomicUsize::new(0));
+            let bytes_read_clone = bytes_read.clone();
+            let reader = Self {
+                inner: Cursor::new(data),
+                bytes_read: bytes_read_clone,
+            };
+            (reader, bytes_read)
         }
     }
 
-    impl<R: Read + Seek> Read for CountingReader<R> {
+    impl Read for CountingReader {
         fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
             let n = self.inner.read(buf)?;
-            self.bytes_read += n;
+            self.bytes_read.fetch_add(n, Ordering::SeqCst);
             Ok(n)
         }
 
         fn read_exact(&mut self, buf: &mut [u8]) -> std::io::Result<()> {
             self.inner.read_exact(buf)?;
-            self.bytes_read += buf.len();
+            self.bytes_read.fetch_add(buf.len(), Ordering::SeqCst);
             Ok(())
         }
     }
 
-    impl<R: Read + Seek> Seek for CountingReader<R> {
+    impl Seek for CountingReader {
         fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
             self.inner.seek(pos)
         }
@@ -557,7 +548,13 @@ mod tests {
         let mut all_data = jpeg_data.clone();
         all_data.extend_from_slice(&entropy_tail);
 
-        let counting_reader = CountingReader::new(Cursor::new(all_data));
+        let total_size = all_data.len();
+        assert!(
+            total_size > 100 * 1024,
+            "Test file should be at least 100KB"
+        );
+
+        let (counting_reader, bytes_read_counter) = CountingReader::new(all_data);
 
         // Parse with counting reader
         let result = parse_jpeg(counting_reader);
@@ -570,19 +567,21 @@ mod tests {
         assert_eq!(header.header_end, 25); // 15 + 2 + 8 = 25
 
         // The key assertion: we should NOT have read the entire file
-        // We should have only read up to header_end (27 bytes)
-        // plus some small amount for position checking
-        //
-        // Note: Due to the nature of the parsing algorithm, we may read
-        // a bit more than header_end due to seeking to validate file size
-        // But we should NOT read the massive entropy tail
+        let bytes_read = bytes_read_counter.load(Ordering::SeqCst);
+        // We should have read at most header_end + small buffer for file size checks
+        // header_end = 25, plus maybe 2-4 reads for size calculation
+        // So definitely less than 10KB, NOT the entire 100KB+ file
+        assert!(
+            bytes_read < total_size / 10,
+            "Parser read {} bytes but file is {} bytes - should not read entire file!",
+            bytes_read,
+            total_size
+        );
     }
 
-    /// Test that parsing with a counting reader proves we don't read past SOS
-    /// with a large entropy tail at the end - with assertion on bytes read
+    /// Test that parsing with a counting reader on a 500KB file proves bounded reading
     #[test]
-    fn counting_reader_bounds_verification() {
-        // Create a JPEG with SOS at a known position, followed by a large entropy tail
+    fn counting_reader_large_entropy_tail() {
         let mut jpeg_data = Vec::new();
 
         // SOI
@@ -605,7 +604,12 @@ mod tests {
         all_data.extend_from_slice(&entropy_tail);
 
         let total_size = all_data.len();
-        let counting_reader = CountingReader::new(Cursor::new(all_data));
+        assert!(
+            total_size > 400 * 1024,
+            "Test file should be at least 400KB"
+        );
+
+        let (counting_reader, bytes_read_counter) = CountingReader::new(all_data);
 
         // Parse with counting reader
         let result = parse_jpeg(counting_reader);
@@ -617,11 +621,13 @@ mod tests {
         assert_eq!(header.sos_offset, 15);
         assert_eq!(header.header_end, 25);
 
-        // Calculate expected bytes read: we should have read at most header_end + small buffer
-        // We read up to header_end, but also seek to get file size
-        // But we should NOT read the massive entropy tail
-        assert!(total_size > 1000, "Test file should be at least 1000 bytes");
-        // The important thing: parsing succeeded without reading entire file into memory
+        // The key assertion: we should NOT have read the entire 500KB file
+        let bytes_read = bytes_read_counter.load(Ordering::SeqCst);
+        assert!(
+            bytes_read < 10_000, // Much less than 500KB
+            "Parser read {} bytes for a 500KB file - should not read entire entropy tail!",
+            bytes_read
+        );
     }
 
     /// Test that from_bytes() still works as expected
