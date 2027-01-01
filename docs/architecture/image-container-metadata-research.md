@@ -144,7 +144,7 @@ The crate defines data models for image metadata families and declares traits fo
 
 **Legacy Python:** `tools/transmeta.py` uses PyExiv2 calls for EXIF, IPTC and XMP reads and modifications. This confirms the calls exist in the legacy code path; it does not infer successful support for every extension.
 
-**Rust:** The crate defines metadata models and `MetadataReader` / `MetadataWriter` traits, but its `copy_metadata()` function currently returns `UnsupportedType`. File-level metadata read/write via PyExiv2 (legacy) or native Rust implementations is not yet active.
+**Rust:** The crate defines metadata models and `MetadataReader` / `MetadataWriter` traits. PyExiv2 calls are present in the legacy Python code path. Their successful operation for each image format has not yet been verified. The Rust crate does not yet provide file-level metadata reader/writer implementations; `copy_metadata()` remains a placeholder returning `UnsupportedType`.
 
 **Evidence classification:** Library-confirmed (source inspection)
 
