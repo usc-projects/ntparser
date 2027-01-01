@@ -221,7 +221,7 @@ Whether legacy PyExiv2 successfully reads or writes AVIF metadata is **not yet v
 |-----------|--------|
 | ITU-T T.81 (1992): *Information technology — Digital compression and coding of continuous-tone still images: JPEG* | Citation needed: clause/ page for specific findings |
 | ITU-T T.871 / ISO/IEC 10918-5:2013: *JFIF* | Needs verification: exact specification document |
-| PNG Specification | Needs verification: version and clause |
+| ISO/IEC 15948: *PNG Specification* | Needs verification: version and clause |
 | GIF89a Specification (Graphics Interchange Format) | Needs verification: version |
 | BMP Format Specification (Microsoft) | Needs verification: version |
 | TIFF Revision 6.0 (Adobe) | Needs verification: exact location |
