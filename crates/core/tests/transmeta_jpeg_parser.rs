@@ -499,7 +499,7 @@ fn jfif_app0_segment() {
         0x00, 0x20, // width = 32
         0x01, // components = 1
         0x22, 0x11,
-        0x11, // component 1: Ci=0x22 (selector), Tqi=0x11 (Tq), HiVi=0x11 (1:1 sampling)
+        0x11, // component 1: Ci=0x22 (component identifier), HiVi=0x11 (packed sampling factors), Tqi=0x11 (quantization table selector)
         // SOF0 ends at: 20 + 2 + 11 = 33
         0xFF, 0xDA, // SOS at offset 33
         0x00, 0x08, // length = 8 (for Ns=1: 6+2*1 = 8)
