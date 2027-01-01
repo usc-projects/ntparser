@@ -114,9 +114,9 @@ If the task reveals a prerequisite or contradiction, stop and report the finding
 
 ## Immediate next task
 
-**Assign R00: Research document scaffold and inventory.**
+**Assign R01: PNG container research.**
 
-J01–J04 are complete. R00 is now the active task. R01 follows only after R00 review.
+R00 is complete after review. R01 is now the active task. R02 follows only after R01 review.
 
 Do not assign any other task in the same agent request.
 
