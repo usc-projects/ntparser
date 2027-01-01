@@ -272,7 +272,7 @@ If a chunk's type and data are unchanged, its complete original bytes, including
 
 **Preservation Table**
 
-| Chunk Category | Can be copied byte-for-byte | CRC needs recalculation | Condition |
+| Chunk Category | May be copied byte-for-byte | CRC needs recalculation | Condition |
 |----------------|----------------------------|------------------------|---------|
 | IHDR | Yes (unchanged) | No | Preserve when not modifying header |
 | PLTE | Yes (unchanged) | No | Preserve palette data |
@@ -283,7 +283,7 @@ If a chunk's type and data are unchanged, its complete original bytes, including
 | tRNS, bKGD, hIST | Yes (unchanged) | No | Transparency/palette metadata preserved |
 | tIME | Yes (if image data unchanged) | No | §14.2: editors which do not change image data should not change tIME |
 | Unknown safe-to-copy ancillary | Yes | No | §14.2: may be copied regardless of modifications |
-| Unknown unsafe-to-copy ancillary | Conditional | Conditional | Copy only if critical chunks unchanged |
+| Unknown unsafe-to-copy ancillary | Conditional | No (if unchanged) | Copy eligibility follows §14.2; CRC is retained if type and data are unchanged, otherwise recalculated |
 
 **IDAT Datastream Preservation** (§10.2)
 Individual IDAT chunks may be preserved byte-for-byte unchanged, including their CRCs. The concatenation of IDAT data fields is one zlib datastream; boundaries have no semantic significance within that stream. A metadata-only operation should preserve each original IDAT chunk unchanged to avoid recompression.
