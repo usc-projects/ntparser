@@ -114,9 +114,9 @@ If the task reveals a prerequisite or contradiction, stop and report the finding
 
 ## Immediate next task
 
-**Assign R01: PNG container research.**
+**Assign R02: GIF container research.**
 
-R00 is complete after review. R01 is now the active task. R02 follows only after R01 review.
+R00 and R01 are complete after review. R02 is now the active task. R03 follows only after R02 review.
 
 Do not assign any other task in the same agent request.
 
