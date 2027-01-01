@@ -503,7 +503,7 @@ GIF89a **does not define an animation model**. The specification states (§D. Co
 
 **Multiple Images in a Stream (§11.3)**
 - Data Stream may contain unlimited images via repeated Image Descriptors
-- Each image has independent GCE controlling presentation
+- GCE is optional; if present, it applies to the NEXT Graphic-Rendering block
 - **Specification-confirmed** (§11.3)
 
 **NETSCAPE2.0 Looping Extension**
@@ -511,7 +511,7 @@ GIF89a **does not define an animation model**. The specification states (§D. Co
 - Widely used application convention: Application Identifier = "NETSCAPE2.0", Authentication Code = 0x00 0x00 0x00
 - Payload sub-block: 0x03 0x01 [2-byte loop count] 0x00
 - Loop count = 0 means infinite loop
-- Demonstrated in Google Wuffs GIF decoder (GitHub: google/wuffs, decode_gif.wuffs)
+- Demonstrated in Google Wuffs GIF decoder (GitHub: github.com/google/wuffs/tree/main/std/gif/decode_gif.wuffs)
 - This is an **application convention**, not a feature defined by GIF89a
 - **Library-confirmed**: loop count recognition, 16-bit count, zero=infinite
 
@@ -568,7 +568,7 @@ GIF89a **does not define an animation model**. The specification states (§D. Co
 - **Sequential block parsing:** Read block label (1 byte for extensions, 0x2C for Image Descriptor, 0x3B for Trailer)
 - **Fixed-size buffers:** 258 bytes for sub-block length/payload (max 255 + 1 length byte)
 - **Direct copying or skipping:** Sub-block chains can be skipped by reading size bytes until 0x00 terminator
-- **Preserving image-data sub-blocks:** Cannot decompress LZW without full expansion; must copy entire sub-block sequence unchanged. LZW decoding can be incremental with bounded memory.
+- **Preserving image-data sub-blocks:** Cannot decompress LZW without full expansion; must copy entire sub-block sequence unchanged. LZW can be decoded incrementally using a bounded dictionary (up to 4096 entries) without expanding the entire frame in memory.
 - **Preserving palette and GCE scope:** Copy blocks exactly; GCE scope is the next graphic-rendering block
 - **Temporary-file spooling:** When output order requires staging (e.g., inserting extensions), build destination in temp file and replace only after successful completion
 - **No CRC recalculation:** GIF has no checksum; byte copy is always valid for unchanged data
@@ -593,7 +593,7 @@ GIF89a **does not define an animation model**. The specification states (§D. Co
 | Plain Text Extension: label 0x01, 12 data bytes | Specification-confirmed |
 | Application Extension: 11-byte header, application-defined payload | Specification-confirmed |
 | GIF87a base format; GIF89a adds extensions (GCE, Comment, Plain Text, Application) | Specification-confirmed |
-| No EXIF/IPTC/XMC/ICC in GIF89a specification | Specification-confirmed |
+| No EXIF/IPTC/XMP/ICC in GIF89a specification | Specification-confirmed |
 | No CRC or checksum in GIF | Specification-confirmed |
 | NETSCAPE2.0 looping: library-confirmed (Google Wuffs) | Library-confirmed |
 | GIF Parser Status (Rust): Not implemented | Library-confirmed |
