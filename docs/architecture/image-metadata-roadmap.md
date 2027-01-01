@@ -114,9 +114,11 @@ If the task reveals a prerequisite or contradiction, stop and report the finding
 
 ## Immediate next task
 
-**Assign J01 only: Generic bounded-I/O reader.**
+**Assign R00: Research document scaffold and inventory.**
 
-Do not assign J02–J04 or any research task in the same agent request. Once J01 is reviewed and accepted, issue J02 as a separate task.
+J01–J04 are complete. R00 is now the active task. R01 follows only after R00 review.
+
+Do not assign any other task in the same agent request.
 
 ## Out of scope until explicitly scheduled
 
