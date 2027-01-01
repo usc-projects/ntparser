@@ -586,7 +586,7 @@ mod tests {
         // - Y: 2 bytes
         // - X: 2 bytes
         // - Nf: 1 byte
-        // - For each component: Cs(1) + Tq(1) + HiVi(1) = 3 bytes
+        // - For each component: Ci(1) + HiVi(1) + Tqi(1) = 3 bytes
         // Total payload: 9 bytes, Lf = 2 + 9 = 11
         //
         // SOI: offset 0
@@ -600,9 +600,9 @@ mod tests {
             0x00, 0x01, // Y = 1 (height)
             0x00, 0x01, // X = 1 (width)
             0x01, // Nf = 1 (number of components)
-            0x01, // Cs = 1 (component selector)
-            0x11, // Tq = 0x11 (quantization table index)
-            0x00, // HiVi = 0x00 (packed Hi and Vi)
+            0x01, // Ci = 1 (component identifier)
+            0x11, // HiVi = 0x11 (packed Hi and Vi)
+            0x00, // Tqi = 0x00 (quantization table selector)
             0xFF, 0xDA, // SOS at offset 15
             0x00, 0x08, // Ls = 8 (6 + 2*1 = 8)
             0x01, // Ns = 1

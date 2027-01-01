@@ -498,7 +498,8 @@ fn jfif_app0_segment() {
         0x00, 0x20, // height = 32
         0x00, 0x20, // width = 32
         0x01, // components = 1
-        0x22, 0x11, 0x11, // component 1: Cs=0x22, Tq=0x11, HiVi=0x11 (1:1 sampling)
+        0x22, 0x11,
+        0x11, // component 1: Ci=0x22 (selector), Tqi=0x11 (Tq), HiVi=0x11 (1:1 sampling)
         // SOF0 ends at: 20 + 2 + 11 = 33
         0xFF, 0xDA, // SOS at offset 33
         0x00, 0x08, // length = 8 (for Ns=1: 6+2*1 = 8)
@@ -534,7 +535,7 @@ fn com_segment_before_sos() {
         0x00, 0x01, // height = 1 (2 bytes)
         0x00, 0x01, // width = 1 (2 bytes)
         0x01, // Nf = 1 (1 byte)
-        0x01, 0x11, 0x00, // component 1: Cs=1, Tq=0x11, HiVi=0x00 (2 bytes)
+        0x01, 0x11, 0x00, // component 1: Ci=1 (selector), HiVi=0x11, Tqi=0x00 (2 bytes)
         // SOF2 ends at: 18 + 2 + 11 = 31
         0xFF, 0xDA, // SOS at offset 31 (2 bytes)
         0x00, 0x08, // length = 8 (6 + 2*1 = 8) (2 bytes)
@@ -571,7 +572,7 @@ fn sof_variants() {
             0x00, 0x01, // height = 1
             0x00, 0x01, // width = 1
             0x01, // Nf = 1
-            0x01, 0x11, 0x00, // component 1: Cs=1, Tq=0x11, HiVi=0x00
+            0x01, 0x11, 0x00, // component 1: Ci=1 (selector), HiVi=0x11, Tqi=0x00
             0xFF, 0xDA, // SOS at offset 15
             0x00, 0x08, // length = 8 (for Ns=1: 6+2*1 = 8)
             0x01, // Ns = 1
@@ -609,7 +610,7 @@ fn fill_bytes_single_pair() {
         0x00, 0x01, // height = 1
         0x00, 0x01, // width = 1
         0x01, // Nf = 1
-        0x01, 0x11, 0x00, // component: Cs=1, Tq=0x11, HiVi=0x00
+        0x01, 0x11, 0x00, // component: Ci=1 (selector), HiVi=0x11, Tqi=0x00
         0xFF, 0xDA, // SOS at offset 17
         0x00, 0x08, // length = 8
         0x01, 0x01, 0x00, 0x00, 0x3F, 0x00, // SOS payload
