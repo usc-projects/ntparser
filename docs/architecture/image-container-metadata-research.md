@@ -341,10 +341,8 @@ Key principle: The output must maintain IDAT consecutively (§10.2). A metadata-
 - **Specification-confirmed** (§7)
 
 **Logical Screen Descriptor (§8)**
-- 6-byte fixed fields: Width, Height (both unsigned 2-byte little-endian)
+- 7 bytes total: Width (2), Height (2), Packed fields (1), Background Color Index (1), Pixel Aspect Ratio (1)
 - Packed fields: Global Color Table Flag (bit 7), Color Resolution (bits 6-4), Sort Flag (bit 3), Size of Global Color Table (bits 2-0)
-- Background Color Index (1 byte)
-- Pixel Aspect Ratio (1 byte)
 - Must appear immediately after Header
 - **Specification-confirmed** (§8)
 
@@ -392,7 +390,7 @@ All multi-byte numeric fields are little-endian (§D. Byte Ordering).
 - Image Separator: `0x2C` (required)
 - Image Left Position, Top Position (unsigned 2-byte little-endian)
 - Image Width, Height (unsigned 2-byte little-endian)
-- Packed fields: Local Color Table Flag (bit 7), Interlace Flag (bit 6), Sort Flag (bit 5), Reserved (bits 4-1), Size of Local Color Table (bits 2-0)
+- Packed fields: Local Color Table Flag (bit 7), Interlace Flag (bit 6), Sort Flag (bit 5), Reserved (bits 4-3), Size of Local Color Table (bits 2-0)
 - Must fit within Logical Screen boundaries
 - **Specification-confirmed** (§11)
 
@@ -403,11 +401,13 @@ All multi-byte numeric fields are little-endian (§D. Byte Ordering).
 - **Specification-confirmed** (§22)
 
 **LZW Compressed Data (§F)**
-- Variable-length codes, 3-12 bits initially
-- Clear code: resets table (value = 2^code size)
-- End-of-information code: follows Clear code
+- LZW Minimum Code Size: initial code-size parameter; minimum is 2 (one-bit images use 2)
+- Actual codes start at `minimum + 1` bits and grow up to 12 bits
+- Clear code value: `2^minimum_code_size`; resets table
+- End-of-Information (EOI) code value: `Clear code + 1`; terminates image data stream
 - Interlacing: four-pass pattern (§E)
-- Image data sub-blocks can be copied without full decompression only if preserving entire sub-block sequence unchanged
+- Sub-block boundaries are packaging boundaries; the LZW byte stream can be reblocked into different sub-block sizes without recomputation
+- Unchanged sub-block chains can be copied byte-for-byte without LZW decoding
 - **Specification-confirmed** (§F Variable-Length-Code LZW Compression)
 
 #### 4.2.3 Sub-blocks and Termination
@@ -433,10 +433,11 @@ All multi-byte numeric fields are little-endian (§D. Byte Ordering).
 
 #### 4.2.4 Extensions and Scope
 
-**Block Classification (§4. Blocks, Extensions and Scope)**
-- Control blocks (0x80-0xF9): Header, Logical Screen, GCE, Trailer
-- Graphic-Rendering blocks (0x00-0x7F, excluding 0x3B): Image Descriptor, Plain Text Extension
-- Special Purpose blocks (0xFA-0xFF): Comment Extension, Application Extension
+**Block Classification (§4)**
+- Labels `0x00–0x7F`: Graphic-Rendering labels (excluding Trailer `0x3B`)
+- Labels `0x80–0xF9`: Control labels
+- Labels `0xFA–0xFF`: Special Purpose labels
+- Header, Logical Screen Descriptor, and Trailer are Control blocks by classification but have their own structures (no single-byte label)
 
 **Scope Rules**
 - Control blocks have limited scope, restricted to block following them
@@ -446,7 +447,7 @@ All multi-byte numeric fields are little-endian (§D. Byte Ordering).
 
 **Graphic Control Extension (§23)**
 - Label: `0xF9`
-- Fixed 4-byte data block + Block Terminator
+- Total 8 bytes: Extension Introducer (0x21), Label (0xF9), Block Size (0x04), 4 data bytes, Block Terminator (0x00)
 - Packed fields: Reserved (bits 7-5), Disposal Method (bits 4-2), User Input Flag (bit 1), Transparent Color Flag (bit 0)
 - Delay Time: 2-byte little-endian, hundredths of a second
 - Transparent Color Index: 1 byte
@@ -471,7 +472,8 @@ All multi-byte numeric fields are little-endian (§D. Byte Ordering).
 
 **Plain Text Extension (§25)**
 - Label: `0x01`
-- Fixed header with grid parameters, cell dimensions, foreground/background color indices
+- Fixed 12 data bytes: Grid Left/Top Position (2×2-byte), Grid Width/Height (2×2-byte), Cell Width/Height (2-byte), Foreground/Background Color Index (2-byte)
+- Plus: Extension Introducer, Label, Block Size byte, data sub-blocks, Block Terminator
 - Contains text data in sub-blocks
 - Graphic-Rendering block; scope delimiting for Control blocks
 - Requires Global Color Table available
@@ -485,7 +487,15 @@ All multi-byte numeric fields are little-endian (§D. Byte Ordering).
 - Application defines payload semantics; extension block has no inherent scope
 - **Specification-confirmed** (§26)
 
-#### 4.2.5 Animation
+#### 4.2.5 Version Compatibility
+
+**GIF87a vs GIF89a Features**
+- GIF87a provides: Header, Logical Screen, Global Color Table, Image Descriptor, Local Color Table, Image Data (LZW)
+- GIF89a adds: Graphic Control Extension, Comment Extension, Plain Text Extension, Application Extension
+- A Header with version `'87a'` must not be interpreted as supporting GIF89a extensions
+- The Header version identifies the **minimum decoder capabilities required** by the stream (§2)
+- Encoders should use the earliest version covering all blocks in the stream (§2)
+- **Specification-confirmed** (§2 Version Numbers)
 
 GIF89a **does not define an animation model**. The specification states (§D. Conventions):
 
@@ -532,35 +542,36 @@ GIF89a **does not define an animation model**. The specification states (§D. Co
 
 **Preservation Table**
 
-| Chunk Category | May be copied byte-for-byte | CRC needs recalculation | Condition |
+| Block Category | May be copied byte-for-byte | CRC needs recalculation | Condition |
 |----------------|----------------------------|------------------------|---------|
 | Header | Yes (unchanged) | N/A | 6 bytes, fixed signature/version |
 | Logical Screen Descriptor | Yes (unchanged) | N/A | 7 bytes; dimension changes require re-encoding |
 | Global Color Table | Yes (unchanged) | N/A | Copy all RGB triplets; size change requires table rebuild |
 | Image Descriptor | Yes (unchanged) | N/A | 10 bytes; position/dimensions affect rendering |
 | LZW Minimum Code Size | Yes (unchanged) | N/A | Must match image data requirements |
-| Image Data Sub-blocks | Yes (unchanged sub-block sequence) | N/A | Entire sub-block chain (including terminators) can be preserved unchanged; individual sub-blocks may not be extracted without recompression |
-| GCE (Graphic Control Extension) | Yes (unchanged) | N/A | 6 bytes + terminator; delay/transparency changes require rewrite |
+| Image Data Sub-blocks | Yes (unchanged sub-block sequence) | N/A | Entire sub-block chain (including terminators) can be preserved unchanged; may be reblocked into new sub-block sizes without recomputation |
+| GCE (Graphic Control Extension) | Yes (unchanged) | N/A | 8 bytes total; delay/transparency changes require rewrite |
 | Comment Extension | Yes (unchanged) | N/A | Sub-block chain + terminator; content can be preserved |
-| Application Extension | Yes (if payload unchanged) | N/A | 11-byte header + data sub-blocks + terminator; moving changes position relative to other blocks |
-| Plain Text Extension | Yes (unchanged) | N/A | Full sub-block chain + header; position affects rendering |
+| Application Extension | Yes (if payload unchanged) | N/A | 11-byte header + data sub-blocks + terminator; moving may affect application semantics |
+| Plain Text Extension | Yes (unchanged) | N/A | 12 data bytes + header + sub-blocks + terminator; position affects rendering |
 | Local Color Table | Yes (unchanged) | N/A | Copy all RGB triplets; scope limited to following image |
 | Trailer | Yes (unchanged) | N/A | Single byte 0x3B |
 
 **Key Differences from PNG**
-- GIF has no per-block CRC or checksum
+- GIF has no per-block CRC or checksum (N/A)
 - Preservation relies on byte-for-byte copy of sub-block chains
-- LZW compression requires copying entire sub-block sequences, not individual blocks
+- LZW byte stream may be reblocked into new sub-block sizes without decompression
 - Application Extensions may require semantic understanding before moving
 
 **Bounded-Memory Strategy**
 - **Sequential block parsing:** Read block label (1 byte for extensions, 0x2C for Image Descriptor, 0x3B for Trailer)
 - **Fixed-size buffers:** 258 bytes for sub-block length/payload (max 255 + 1 length byte)
 - **Direct copying or skipping:** Sub-block chains can be skipped by reading size bytes until 0x00 terminator
-- **Preserving image-data sub-blocks:** Cannot decompress LZW without full expansion; must copy entire sub-block sequence unchanged
+- **Preserving image-data sub-blocks:** Cannot decompress LZW without full expansion; must copy entire sub-block sequence unchanged. LZW decoding can be incremental with bounded memory.
 - **Preserving palette and GCE scope:** Copy blocks exactly; GCE scope is the next graphic-rendering block
 - **Temporary-file spooling:** When output order requires staging (e.g., inserting extensions), build destination in temp file and replace only after successful completion
 - **No CRC recalculation:** GIF has no checksum; byte copy is always valid for unchanged data
+- **Application Extension caution:** Unknown Application Extensions must not be moved or rewritten merely because outer structure is understood; application-specific semantics may depend on position or payload
 - **Specification-confirmed**
 
 ### 4.2.8 Evidence Summary
@@ -568,22 +579,54 @@ GIF89a **does not define an animation model**. The specification states (§D. Co
 | Finding | Status |
 |---------|--------|
 | Header: Signature 'GIF', version '87a' or '89a' | Specification-confirmed |
-| Logical Screen Descriptor: fixed 6-byte dimensions, packed fields | Specification-confirmed |
+| Logical Screen Descriptor: 7-byte total, packed fields | Specification-confirmed |
 | Global Color Table: optional, 3×2^(size+1) bytes, RGB triplets | Specification-confirmed |
 | Image Descriptor: 10-byte fixed header, 2-byte little-endian dimensions | Specification-confirmed |
 | Image Data: LZW minimum code size + sub-blocks terminated by 0x00 | Specification-confirmed |
-| LZW compression: variable codes 3-12 bits, Clear/EOI codes | Specification-confirmed |
+| LZW Minimum Code Size: minimum 2, codes grow 3-12 bits | Specification-confirmed |
 | Sub-block structure: 1-byte size (0-255), payload, zero-terminator | Specification-confirmed |
 | Graphic Control Extension: label 0xF9, scope to next graphic | Specification-confirmed |
+| GCE total size: 8 bytes ( Introducer, Label, Size, 4 data, Terminator) | Specification-confirmed |
 | Disposal methods 0-3 for animation | Specification-confirmed |
 | Comment Extension: label 0xFE, unstructured text | Specification-confirmed |
-| Plain Text Extension: label 0x01, rendered text | Specification-confirmed |
+| Plain Text Extension: label 0x01, 12 data bytes | Specification-confirmed |
 | Application Extension: 11-byte header, application-defined payload | Specification-confirmed |
-| No EXIF/IPTC/XMP/ICC in GIF89a specification | Specification-confirmed |
+| GIF87a base format; GIF89a adds extensions (GCE, Comment, Plain Text, Application) | Specification-confirmed |
+| No EXIF/IPTC/XMC/ICC in GIF89a specification | Specification-confirmed |
 | No CRC or checksum in GIF | Specification-confirmed |
-| NETSCAPE2.0 looping: application convention, not specification | Not yet verified |
+| NETSCAPE2.0 looping: library-confirmed (Google Wuffs) | Library-confirmed |
 | GIF Parser Status (Rust): Not implemented | Library-confirmed |
 | GIF Writer Status (Rust): Not implemented | Library-confirmed |
+
+### 4.2.8 Project Inventory Evidence
+
+**Legacy Python config (config.py line 64):**
+```python
+image_ext = (".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".avif")
+```
+**.gif is explicitly in the legacy extension tuple.**
+
+**Rust ImageFormat (crates/core/src/image/format.rs revision `67986d7`):**
+```rust
+pub enum ImageFormat {
+    ...
+    Gif,
+    ...
+}
+
+impl ImageFormat {
+    pub fn from_extension(ext: &str) -> Self {
+        match ext.to_ascii_lowercase().as_str() {
+            ...
+            "gif" => ImageFormat::Gif,
+            ...
+        }
+    }
+}
+```
+**ImageFormat::Gif exists and maps "gif" extension.** Parser and writer are Not implemented; format detection is separate from I/O capability.
+
+**Note:** No inference should be drawn from the extension list or format enum regarding successful GIF metadata transfer through PyExiv2.
 
 ### 4.3 BMP Container Research
 
@@ -634,6 +677,7 @@ GIF89a **does not define an animation model**. The specification states (§D. Co
 | ITU-T T.871 / ISO/IEC 10918-5:2013: *JFIF* | Needs verification: exact specification document |
 | W3C Recommendation *Portable Network Graphics (PNG) Specification (Third Edition)* (24 June 2025) | Specification-confirmed: §§ 5.2, 5.3, 5.4, 5.5, 5.6, 11.2, 11.3.2.3 (iCCP), 11.3.3 (text), 11.3.4.5 (eXIf), 14.2 (safe-to-copy), 15.3.4 (PNG editor conformance) |
 | GIF89a Specification *Graphics Interchange Format (sm), Version 89a* (31 July 1990) | Specification-confirmed: §§ 4 (color tables), 5 (block sizes), 7 (Header), 8 (Logical Screen Descriptor), 10 (Global Color Table), 11 (Image Descriptor), 22 (Image Data), 23 (Graphic Control Extension), 24 (Comment Extension), 25 (Plain Text Extension), 26 (Application Extension), 27 (Trailer), A (Quick Reference), B (Grammar), D (Conventions), E (Interlaced Images), F (LZW Compression) |
+| Google *Wuffs* GIF decoder (decode_gif.wuffs) | Library-confirmed: NETSCAPE2.0 loop count recognition and interpretation |
 | BMP Format Specification (Microsoft) | Needs verification: version |
 | TIFF Revision 6.0 (Adobe) | Needs verification: exact location |
 | BigTIFF Specification (Adobe) | Needs verification: exact document |
