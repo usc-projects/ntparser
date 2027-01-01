@@ -117,7 +117,13 @@ pub fn from_extension(ext: &str) -> Self {
 
 ### 2.3 JPEG Structural Parser
 
-`crates/core/src/transmeta/jpeg.rs` contains a marker-level parser (`JpegParser`) that identifies JPEG marker and scan boundaries (SOI, SOF, SOS, EOI, etc.). This is a **structural parser** that locates segment offsets for the transmeta operation. It does not extract or write metadata.
+`crates/core/src/transmeta/jpeg.rs` contains a marker-level parser (`JpegParser`) that validates JPEG header structure. The `parse()` method:
+- validates SOI;
+- parses header markers up to the first SOS;
+- validates SOS structure;
+- reports `sos_offset` and `header_end`.
+
+It returns immediately after validating the first SOS segment and does not traverse entropy-coded data or continue parsing through EOI. This is a **structural parser** that locates segment offsets for the transmeta operation. It does not extract or write metadata.
 
 **Evidence classification:** Library-confirmed (source inspection)
 
@@ -136,7 +142,9 @@ The crate defines data models for image metadata families and declares traits fo
 
 ### 2.5 Metadata File I/O Status
 
-The `copy_metadata()` function is currently a placeholder that returns `UnsupportedType`. File-level metadata read/write via PyExiv2 (legacy) or native Rust implementations is not yet active.
+**Legacy Python:** `tools/transmeta.py` uses PyExiv2 calls for EXIF, IPTC and XMP reads and modifications. This confirms the calls exist in the legacy code path; it does not infer successful support for every extension.
+
+**Rust:** The crate defines metadata models and `MetadataReader` / `MetadataWriter` traits, but its `copy_metadata()` function currently returns `UnsupportedType`. File-level metadata read/write via PyExiv2 (legacy) or native Rust implementations is not yet active.
 
 **Evidence classification:** Library-confirmed (source inspection)
 
@@ -204,7 +212,7 @@ Whether legacy PyExiv2 successfully reads or writes AVIF metadata is **not yet v
 
 | Format | Container Type | Metadata Families | Parser Status | Writer Status | Bounded Memory Strategy | Complexity |
 |--------|---------------|-------------------|---------------|---------------|------------------------|------------|
-| JPEG | Pending | Pending | Pending | Pending | Pending | Pending |
+| JPEG | Pending | Pending | Implemented — structural parsing through first SOS | Pending | Pending | Pending |
 | PNG | Pending | Pending | Pending | Pending | Pending | Pending |
 | GIF | Pending | Pending | Pending | Pending | Pending | Pending |
 | BMP | Pending | Pending | Pending | Pending | Pending | Pending |
