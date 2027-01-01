@@ -511,8 +511,9 @@ GIF89a **does not define an animation model**. The specification states (§D. Co
 - Widely used application convention: Application Identifier = "NETSCAPE2.0", Authentication Code = 0x00 0x00 0x00
 - Payload sub-block: 0x03 0x01 [2-byte loop count] 0x00
 - Loop count = 0 means infinite loop
+- Demonstrated in Google Wuffs GIF decoder (GitHub: google/wuffs, decode_gif.wuffs)
 - This is an **application convention**, not a feature defined by GIF89a
-- **Not yet verified** as a standard; implementation-specific
+- **Library-confirmed**: loop count recognition, 16-bit count, zero=infinite
 
 **Animation vs Multiple Images**
 - GIF streams contain multiple discrete images with timing
