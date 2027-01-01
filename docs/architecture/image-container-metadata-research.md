@@ -1,8 +1,8 @@
 # Image Container Metadata Research Report
 
-**Repository:** `usc-projects/ntparser`  
-**Working branch:** `feat/project-core-foundation`  
-**Current HEAD:** `67986d7`
+**Repository:** `usc-projects/ntparser`
+**Working branch:** `feat/project-core-foundation`
+**Source baseline revision:** `67986d7`
 
 ---
 
@@ -13,8 +13,8 @@ This research report documents findings about image container formats and their 
 ## Scope
 
 This document covers:
-- Image format support in legacy Python implementation
-- Current Rust image format inventory
+- Image format support in legacy Python configuration
+- Current Rust image format inventory from source inspection
 - Cross-format comparison templates
 - Research sections for PNG, GIF, BMP, Classic TIFF, BigTIFF, WebP, AVIF, and Exiv2/PyExiv2 capability audit
 
@@ -39,12 +39,14 @@ All findings in this document are classified using the following labels:
 
 ## 1. Legacy Image Extension Inventory
 
-Verified from `tools/transmeta.py` (revision: current HEAD `67986d7`):
+Verified from `config.py`, line 64:
 
 ```python
 # From config.py line 64
 image_ext = (".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".avif")
 ```
+
+This is the configured extension list used by the legacy Python implementation. This tuple declares which file extensions are treated as image files, but does not itself prove decoder support or successful metadata transfer for every listed format.
 
 | Extension | Format | Notes |
 |-----------|--------|-------|
@@ -66,22 +68,22 @@ image_ext = (".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tif", ".tiff", ".webp", 
 
 ### 2.1 ImageFormat Enum Variants
 
-Source: `crates/core/src/image/format.rs`
+Source: `crates/core/src/image/format.rs` (reviewed at revision `67986d7`):
 
 ```rust
 pub enum ImageFormat {
-    Jpeg,       // JPEG/JPG format
-    Png,        // PNG format
-    Gif,        // GIF format
-    Bmp,        // BMP format
-    WebP,       // WebP format
-    Tiff,       // TIFF format
-    TiffExtension, // TIFF with extension (variant)
-    Unknown,    // Unknown or unsupported format
+    Jpeg,           // JPEG/JPG format
+    Png,            // PNG format
+    Gif,            // GIF format
+    Bmp,            // BMP format
+    WebP,           // WebP format
+    Tiff,           // TIFF format
+    TiffExtension,  // TIFF with extension (variant)
+    Unknown,        // Unknown or unsupported format
 }
 ```
 
-**Evidence classification:** Specification-confirmed (enum definition in source)
+**Evidence classification:** Library-confirmed (source inspection)
 
 ### 2.2 Extensions Recognized by `from_extension()`
 
@@ -109,47 +111,56 @@ pub fn from_extension(ext: &str) -> Self {
 | `.tif` | Tiff | Yes |
 | `.tiff` | Tiff | Yes |
 | `.webp` | WebP | Yes |
-| `.avif` | Unknown | **Not recognized** |
+| `.avif` | Unknown | **Not recognized**; `TiffExtension` variant exists in enum but is not returned by `from_extension()` |
 
-**Evidence classification:** Library-confirmed (verified in `from_extension()` implementation at lines 44-54)
+**Evidence classification:** Library-confirmed (source inspection at revision `67986d7`)
 
-### 2.3 Parser/Metadata Read-Write Capability
+### 2.3 JPEG Structural Parser
 
-Current Rust implementation only has JPEG parsing support via `JpegParser` in `crates/core/src/transmeta/jpeg.rs`. Other formats have no parser implementations yet.
+`crates/core/src/transmeta/jpeg.rs` contains a marker-level parser (`JpegParser`) that identifies JPEG marker and scan boundaries (SOI, SOF, SOS, EOI, etc.). This is a **structural parser** that locates segment offsets for the transmeta operation. It does not extract or write metadata.
 
-| Format | Parser Implemented | Metadata Read | Metadata Write |
-|--------|-------------------|---------------|----------------|
-| JPEG | Yes (JpegParser) | No | No |
-| PNG | No | N/A | N/A |
-| GIF | No | N/A | N/A |
-| BMP | No | N/A | N/A |
-| WebP | No | N/A | N/A |
-| TIFF | No | N/A | N/A |
-| AVIF | No | N/A | N/A |
+**Evidence classification:** Library-confirmed (source inspection)
 
-**Evidence classification:** Specification-confirmed (from codebase inspection)
+### 2.4 JPEG Metadata Models and Traits
+
+The crate defines data models for image metadata families and declares traits for metadata operations:
+
+- `Exif` data model exists
+- `Iptc` data model exists
+- `Xmp` data model exists
+- `IccProfile` data model exists
+- `MetadataReader` trait declared
+- `MetadataWriter` trait declared
+
+**Evidence classification:** Library-confirmed (source inspection)
+
+### 2.5 Metadata File I/O Status
+
+The `copy_metadata()` function is currently a placeholder that returns `UnsupportedType`. File-level metadata read/write via PyExiv2 (legacy) or native Rust implementations is not yet active.
+
+**Evidence classification:** Library-confirmed (source inspection)
 
 ---
 
 ## 3. AVIF Compatibility Gap
 
-### 3.1 Legacy Support
+### 3.1 Legacy Extension Declaration
 
-The legacy Python implementation in `tools/transmeta.py` includes `.avif` in the `image_ext` tuple, indicating AVIF files are recognized and processed by the legacy codebase.
+The legacy Python `config.py` includes `.avif` in the `image_ext` tuple, indicating AVIF files are declared as supported image extensions.
 
-**Evidence classification:** Library-confirmed (verified in `config.py` line 64)
+**Evidence classification:** Library-confirmed (verified in `config.py` at line 64)
 
-### 3.2 Rust Support Gap
+### 3.2 Rust Extension Recognition Gap
 
-The current Rust `ImageFormat::from_extension()` mapping does **not** include `"avif"`, causing AVIF files to be classified as `ImageFormat::Unknown`.
+The Rust `ImageFormat::from_extension()` mapping does **not** include `"avif"`, causing AVIF files to be classified as `ImageFormat::Unknown`.
 
-**Evidence classification:** Experimentally verified (from `from_extension()` implementation analysis)
+**Evidence classification:** Library-confirmed (from `from_extension()` implementation at revision `67986d7`)
 
-### 3.3 Implications
+### 3.3 Unverified Downstream Behaviour
 
-- AVIF files will not be processed by the Rust implementation
-- Metadata transplantation for AVIF files will fail or be skipped
-- A new AVIF parser would need to be implemented to support AVIF metadata operations
+Whether legacy PyExiv2 successfully reads or writes AVIF metadata is **not yet verified**. Whether Rust end-to-end processing would fail or skip AVIF files is **not yet verified**.
+
+**Evidence classification:** Not yet verified
 
 ---
 
@@ -193,28 +204,31 @@ The current Rust `ImageFormat::from_extension()` mapping does **not** include `"
 
 | Format | Container Type | Metadata Families | Parser Status | Writer Status | Bounded Memory Strategy | Complexity |
 |--------|---------------|-------------------|---------------|---------------|------------------------|------------|
-| JPEG | Segment-based | EXIF, IPTC, XMP, ICC | Implemented | Planned | Streaming/seek | Medium |
-| PNG | Chunk-based | Exif, iTXt, tEXt, zTXt, iCCP | Pending | Pending | Multiple passes | Medium |
-| GIF | Block-based | Application Extensions | Pending | Pending | Whole file | Low |
-| BMP | Header + pixel array | None (ICC via mask) | Pending | Pending | Whole file | Low |
-| TIFF | IFD-based | EXIF, GPS, IPTC, XMP, ICC | Pending | Pending | Complex relocation | High |
-| WebP | RIFF-based | EXIF, XMP, ICC | Pending | Pending | Chunk copying | Medium |
-| AVIF | ISOBMFF-based | Exif, XMP, ICC | Pending | Pending | Box navigation | High |
+| JPEG | Pending | Pending | Pending | Pending | Pending | Pending |
+| PNG | Pending | Pending | Pending | Pending | Pending | Pending |
+| GIF | Pending | Pending | Pending | Pending | Pending | Pending |
+| BMP | Pending | Pending | Pending | Pending | Pending | Pending |
+| Classic TIFF | Pending | Pending | Pending | Pending | Pending | Pending |
+| BigTIFF | Pending | Pending | Pending | Pending | Pending | Pending |
+| WebP | Pending | Pending | Pending | Pending | Pending | Pending |
+| AVIF | Pending | Pending | Pending | Pending | Pending | Pending |
 
 ---
 
 ## 6. References
 
-- ITU-T T.81 (1992): *Information technology — Digital compression and coding of continuous-tone still images: JPEG*
-- ISO/IEC 15948: *JPEG File Interchange Format (JFIF)*
-- PNG Specification (ISO/IEC 15948:2003)
-- GIF89a Specification (Graphics Interchange Format)
-- BMP Format Specification (Microsoft)
-- TIFF Revision 6.0 (Adobe)
-- BigTIFF Specification (Adobe)
-- WebP Community Specification (Google)
-- AVIF Specification (RFC 9322)
-- ISO Base Media File Format (ISO/IEC 14496-12)
+| Reference | Status |
+|-----------|--------|
+| ITU-T T.81 (1992): *Information technology — Digital compression and coding of continuous-tone still images: JPEG* | Citation needed: clause/ page for specific findings |
+| ITU-T T.871 / ISO/IEC 10918-5:2013: *JFIF* | Needs verification: exact specification document |
+| PNG Specification | Needs verification: version and clause |
+| GIF89a Specification (Graphics Interchange Format) | Needs verification: version |
+| BMP Format Specification (Microsoft) | Needs verification: version |
+| TIFF Revision 6.0 (Adobe) | Needs verification: exact location |
+| BigTIFF Specification (Adobe) | Needs verification: exact document |
+| WebP Community Specification (Google) | Needs verification: version |
+| AOMedia AV1 Image File Format (AVIF) | Needs verification: specification document |
+| ISO Base Media File Format (ISO/IEC 14496-12) | Needs verification: version and clause |
 
 ---
 
