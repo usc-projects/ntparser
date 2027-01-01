@@ -218,13 +218,13 @@ Multiple IDAT chunks shall appear consecutively with no other intervening chunks
 **Unknown Chunk Handling** (§14.2 Behavior of PNG editors)
 - **Unknown critical chunks** (ancillary bit = 0): A PNG editor shall terminate on encountering an unrecognized critical chunk type, because there is no way to be certain that a valid datastream will result from modifying a datastream containing such a chunk. **Specification-confirmed** (§14.2).
 - **Unknown ancillary chunks**:
-  - **Safe-to-copy** (bit 4 = 1): May be copied regardless of the extent of datastream modifications. Must not be moved from before IDAT to after IDAT or vice versa. Other reordering is permitted. **Specification-confirmed** (§14.2).
-  - **Unsafe-to-copy** (bit 4 = 0): Shall not be copied if any critical chunk has been added, modified, deleted, or reordered. If copied, it shall not be moved relative to any critical chunk; it may be reordered relative to other ancillary chunks between the same pair of critical chunks. **Specification-confirmed** (§14.2).
+  - **Safe-to-copy** (fourth-byte safe-to-copy property bit = 1): May be copied regardless of the extent of datastream modifications. Must not be moved from before IDAT to after IDAT or vice versa. Other reordering is permitted. **Specification-confirmed** (§14.2).
+  - **Unsafe-to-copy** (fourth-byte safe-to-copy property bit = 0): Shall not be copied if any critical chunk has been added, modified, deleted, or reordered. If copied, it shall not be moved relative to any critical chunk; it may be reordered relative to other ancillary chunks between the same pair of critical chunks. **Specification-confirmed** (§14.2).
 - When only ancillary chunks are modified, unknown ancillary chunks may still be copied. **Specification-confirmed** (§14.2).
 
 **Ancillary Chunk Ordering Constraints**
 Standard ancillary chunks have specific ordering requirements relative to critical chunks:
-- Color space chunks (cHRM, gAMA, iCCP, cICP, mDCV, cLLI, sRGB, sBIT): Before first IDAT
+- Color space chunks (cHRM, cICP, gAMA, iCCP, mDCV, cLLI, sBIT, sRGB): Before PLTE and IDAT
 - Transparency (tRNS): After PLTE; before first IDAT
 - eXIf: Before first IDAT
 - pHYs: Before first IDAT
@@ -233,7 +233,7 @@ Standard ancillary chunks have specific ordering requirements relative to critic
 - tIME: No ordering constraint
 - iTXt, tEXt, zTXt: No ordering constraint
 - acTL: Before first IDAT (APNG)
-- fcTL: Before IDAT (first frame) or after IDAT (subsequent frames)
+- fcTL: One fcTL may occur before IDAT; all other fcTL chunks shall occur after IDAT.
 - fdAT: After IDAT (APNG) **Specification-confirmed** (§5.6, Table 7).
 
 #### 4.1.3 Metadata-Related Chunks
@@ -245,7 +245,7 @@ Standard ancillary chunks have specific ordering requirements relative to critic
 - Placement: Before IDAT
 - Multiplicity: Maximum one per datastream
 - Relationship to JPEG APP1 Exif: In JPEG, Exif is in APP1 marker; in PNG, it's in eXIf chunk. The TIFF structure is the same. **Specification-confirmed** (§11.3.4.5).
-- Decoder validation: First bytes must be "II" (little-endian) or "MM" (big-endian), followed by 16-bit integer 42 **Specification-confirmed** (§11.3.4.5).
+- **Decoder recommendation (§11.3.4.5.2):** Decoders should check the first four bytes for either 49 49 2A 00 (little-endian) or 4D 4D 00 2A (big-endian).
 
 **iCCP Chunk (Section 11.3.2.3)**
 - Type: `iCCP` (hex: 69 43 43 50)
@@ -253,7 +253,7 @@ Standard ancillary chunks have specific ordering requirements relative to critic
 - Color-space constraints: Profile shall be RGB for color images (types 2, 3, 6) or greyscale for greyscale images (types 0, 4)
 - Placement: Before PLTE and IDAT
 - Multiplicity: At most one per datastream (Table 7)
-- Interaction with sRGB/cICP: The specification recommends that sRGB and iCCP not appear simultaneously. If both are absent, at most one embedded profile (explicit via iCCP or implicit via sRGB) should be present. **Specification-confirmed** (§11.3.2.3).
+- Interaction with sRGB/cICP: The specification recommends that sRGB and iCCP should not appear simultaneously. Unless a cICP chunk exists, a PNG datastream should contain at most one embedded profile, whether specified explicitly with iCCP or implicitly with sRGB. **Specification-confirmed** (§11.3.2.3).
 - Color-chunk precedence: cICP, when understood by the decoder, has the highest color-chunk precedence (Table 1). **Specification-confirmed** (§8.3, Table 1).
 
 **tEXt, zTXt, iTXt Chunks (Section 11.3.3)**
@@ -262,9 +262,13 @@ Standard ancillary chunks have specific ordering requirements relative to critic
 - **iTXt** (hex: 69 54 58 74): Keyword + null + compression flag (0/1) + compression method + language tag (BCP47) + null + translated keyword + null + UTF-8 text
 - Keywords predefined: Title, Author, Description, Copyright, Creation Time, Software, Disclaimer, Warning, Source, Comment, XML:com.adobe.xmp, Collection
 - XMP representation: The `XML:com.adobe.xmp` keyword contains XMP data. The specification recommends using iTXt with compression flag = 0, empty language tag, and empty translated keyword. **Specification-confirmed** (§11.3.3.1, §12.9).
-- **No dedicated IPTC chunk** is defined by the PNG specification. Private or third-party storage conventions for IPTC data remain unverified. **Not yet verified** (no IPTC-specific chunk defined).
+- **No dedicated IPTC chunk** is defined by the PNG specification. Private or third-party storage conventions for IPTC data remain unverified. **Specification-confirmed** (PNG specification defines no IPTC-specific chunk).
+- IPTC-in-TIFF embedding capability within eXIf payload remains unverified. **Not yet verified**.
 
 #### 4.1.4 Preservation and Bounded-I/O Implications
+
+**CRC Preservation Rule**
+If a chunk's type and data are unchanged, its complete original bytes, including CRC, can be copied unchanged. If the chunk's type or data changes, CRC must be recalculated over the new type and data.
 
 **Preservation Table**
 
@@ -277,7 +281,7 @@ Standard ancillary chunks have specific ordering requirements relative to critic
 | eXIf, iCCP, iTXt, tEXt, zTXt | Yes (unchanged) | No | Preserve when data unchanged |
 | pHYs, cHRM, gAMA, sRGB, cICP, mDCV, cLLI, sBIT | Yes (unchanged) | No | Color metadata preserved |
 | tRNS, bKGD, hIST | Yes (unchanged) | No | Transparency/palette metadata preserved |
-| tIME | Yes (if image data unchanged) | No | Specification: editor should not change tIME if image data unchanged (§12.10.3) |
+| tIME | Yes (if image data unchanged) | No | §14.2: editors which do not change image data should not change tIME |
 | Unknown safe-to-copy ancillary | Yes | No | §14.2: may be copied regardless of modifications |
 | Unknown unsafe-to-copy ancillary | Conditional | Conditional | Copy only if critical chunks unchanged |
 
@@ -321,7 +325,8 @@ Key principle: The output must maintain IDAT consecutively (§10.2). A metadata-
 | iCCP chunk: profile name, compression, RGB/greyscale constraints | Specification-confirmed |
 | tEXt/zTXt/iTXt: keyword, encodings, compression | Specification-confirmed |
 | XMP via `XML:com.adobe.xmp` keyword | Specification-confirmed |
-| No standardized IPTC chunk in PNG | Not yet verified |
+| IPTC chunk: no dedicated standard chunk defined | Specification-confirmed |
+| IPTC-in-TIFF embedding in eXIf payload | Not yet verified |
 | IDAT concatenation semantics | Specification-confirmed |
 | Bounded-memory strategy feasibility | Not yet verified |
 
@@ -360,7 +365,7 @@ Key principle: The output must maintain IDAT consecutively (§10.2). A metadata-
 | Format | Container Type | Metadata Families | Parser Status | Writer Status | Bounded Memory Strategy | Complexity |
 |--------|---------------|-------------------|---------------|---------------|------------------------|------------|
 | JPEG | Pending | Pending | Implemented — structural parsing through first SOS | Pending | Pending | Pending |
-| PNG | Sequential chunks with CRC | EXIF (eXIf), ICC (iCCP), XMP (iTXt), IPTC (none), text (tEXt/zTXt/iTXt) | Pending | Pending | Streaming: chunk-by-chunk scan, fixed buffers, temp output spooling; design implication | Not yet verified |
+| PNG | Sequential chunks with CRC | EXIF (eXIf), ICC (iCCP), XMP (iTXt), IPTC (no dedicated standard chunk), text (tEXt/zTXt/iTXt) | Not implemented | Not implemented | Streaming: chunk-by-chunk scan, fixed buffers, temp output spooling; design implication | Not yet verified |
 | GIF | Pending | Pending | Pending | Pending | Pending | Pending |
 | BMP | Pending | Pending | Pending | Pending | Pending | Pending |
 | Classic TIFF | Pending | Pending | Pending | Pending | Pending | Pending |
