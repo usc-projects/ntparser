@@ -945,7 +945,300 @@ Each region must be checked independently for overlaps and file bounds:
 
 ### 4.4 Classic TIFF Research
 
-*Placeholder for classic TIFF research including: IFDs, entries, inline values and offsets, next-IFD/SubIFD links, EXIF/GPS, IPTC/XMP/ICC tags, strips/tiles, multipage files and relocation implications.*
+TIFF (Tagged Image File Format) Revision 6.0 defines a flexible, extensible container for raster image data and associated metadata. The format is tag-based, with each piece of metadata stored as an IFD entry.
+
+#### 4.4.1 File Structure Overview
+
+**Image File Header (8 bytes)**
+
+| Bytes | Field | Type | Description |
+|-------|-------|------|-------------|
+| 0-1 | Byte Order | 2 bytes | `"II"` (0x49 0x49) for little-endian, `"MM"` (0x4D 0x4D) for big-endian |
+| 2-3 | Magic Number | 2 bytes | Always 42 (0x00 0x2A in little-endian, 0x2A 0x00 in big-endian) |
+| 4-7 | First IFD Offset | 4 bytes | Byte offset to the first Image File Directory from file start |
+
+**Specification-confirmed** (TIFF Revision 6.0, §2 Image File Header)
+
+**Directory Offset Interpretation**: The IFD may appear anywhere in the file, even after the image data. Readers must follow pointers wherever they lead.
+
+#### 4.4.2 Image File Directory (IFD) Structure
+
+An **IFD** is a directory of metadata entries:
+
+| Offset | Field | Type | Description |
+|--------|-------|------|-------------|
+| 0 | Entry Count | uint16 | Number of directory entries in this IFD |
+| 2 | Entry 0 | 12 bytes | First IFD entry (tag, type, count, value/offset) |
+| ... | Entry N | 12 bytes each | Subsequent entries, sorted by tag in ascending order |
+| 2 + 12×N | Next IFD Offset | uint32 | Byte offset to next IFD, or 0 if none |
+
+**IFD Entry (12 bytes)**
+
+| Offset | Field | Type | Description |
+|--------|-------|------|-------------|
+| 0 | Tag | uint16 | Identifies the field (e.g., 256=ImageWidth, 257=ImageLength) |
+| 2 | Type | uint16 | Data type (1=BYTE, 2=ASCII, 3=SHORT, 4=LONG, 5=RATIONAL, etc.) |
+| 4 | Count | uint32 | Number of values of the specified type |
+| 8 | Value/Offset | uint32 | Value if fits in 4 bytes, otherwise offset to value |
+
+**Specification-confirmed** (TIFF Revision 6.0, §2 IFD Entry)
+
+**Value/Offset Rule**: Values that fit in 4 bytes are stored directly in the Value/Offset field. Larger values are stored at the file offset specified. ASCII strings include the terminating NUL byte in the count.
+
+#### 4.4.3 Data Types
+
+| Type ID | Name | Size | Description |
+|---------|------|------|-------------|
+| 1 | BYTE | 1 byte | 8-bit unsigned integer |
+| 2 | ASCII | 1 byte | 7-bit ASCII, NUL-terminated |
+| 3 | SHORT | 2 bytes | 16-bit unsigned integer |
+| 4 | LONG | 4 bytes | 32-bit unsigned integer |
+| 5 | RATIONAL | 8 bytes | Two LONGs: numerator / denominator |
+| 6 | SBYTE | 1 byte | 8-bit signed integer |
+| 7 | UNDEFINED | 1 byte | 8-bit byte with application-defined meaning |
+| 8 | SSHORT | 2 bytes | 16-bit signed integer |
+| 9 | SLONG | 4 bytes | 32-bit signed integer |
+| 10 | SRATIONAL | 8 bytes | Two SLONGs: numerator / denominator |
+| 11 | FLOAT | 4 bytes | Single-precision IEEE float |
+| 12 | DOUBLE | 8 bytes | Double-precision IEEE float |
+| 13 | IFD | 4 bytes | Offset to another IFD |
+
+**Specification-confirmed** (TIFF Revision 6.0, §2 Fields and Values)
+
+#### 4.4.4 Image Organization: Strips vs Tiles
+
+**Strip Organization (default)**
+
+| Tag | Hex | Name | Purpose |
+|-----|-----|------|---------|
+| 273 | 0x111 | StripOffsets | Byte offset(s) of strip data |
+| 278 | 0x116 | RowsPerStrip | Rows per strip (default: 2³²-1 = all in one strip) |
+| 279 | 0x117 | StripByteCounts | Byte count(s) of each compressed strip |
+
+**Number of strips**: `StripsPerImage = floor((ImageLength + RowsPerStrip - 1) / RowsPerStrip)`
+
+**Tile Organization (Section 15 of TIFF 6.0)**
+
+Tiling replaces strip fields with:
+
+| Tag | Hex | Name | Purpose |
+|-----|-----|------|---------|
+| 322 | 0x142 | TileWidth | Width of each tile in pixels |
+| 323 | 0x143 | TileLength | Height of each tile in pixels |
+| 324 | 0x144 | TileOffsets | Byte offset(s) of tile data |
+| 325 | 0x145 | TileByteCounts | Byte count(s) of each tile |
+
+**Important**: When tiling is used, strip fields MUST NOT be present. Files using tiles will not be readable by TIFF readers that only understand strip organization.
+
+**Specification-confirmed** (TIFF Revision 6.0, §§ 9, 15)
+
+**Recommended tile size**: 4K to 32K bytes before compression for optimal compatibility.
+
+**Tile padding**: Boundary tiles are padded to tile dimensions. Padding values are ignored by readers (only defined pixels displayed).
+
+#### 4.4.5 Compression Types
+
+| Value | Name | Description |
+|-------|------|-------------|
+| 1 | None (uncompressed) | Packed rows, byte-aligned; rows padded to BYTE boundary (SHORT/LONG if 16/32-bit samples) |
+| 2 | CCITT 1D (Group 3) | 1-bit bilevel, modified Huffman, each row starts on byte |
+| 3 | T4 (Group 3 fax) | CCITT T.4 two-dimensional coding |
+| 4 | T6 (Group 4 fax) | CCITT T.6 two-dimensional coding |
+| 5 | LZW | Lempel-Ziv-Welch, 9-12 bit codes, each strip coded separately |
+| 6 | JPEG (old) | Legacy JPEG style (discouraged) |
+| 7 | JPEG (new) | Each strip/tile is a JPEG stream |
+| 8 | Deflate | zlib-per-strip/tile compression |
+| 32773 | PackBits | Apple byte-oriented run-length encoding |
+
+**Specification-confirmed** (TIFF Revision 6.0, §9 Compression)
+
+**Baseline TIFF**: Requires compression = 1 or 32773 for most image types.
+
+#### 4.4.6 Image Dimensions and Layout
+
+**Key Fields**:
+
+| Tag | Hex | Name | Type | Notes |
+|-----|-----|------|------|-------|
+| 256 | 0x100 | ImageWidth | SHORT or LONG | Image width in pixels |
+| 257 | 0x101 | ImageLength | SHORT or LONG | Image height in pixels (rows) |
+| 258 | 0x102 | BitsPerSample | SHORT (N times) | Bits per component per pixel |
+| 259 | 0x103 | Compression | SHORT | See table above |
+| 262 | 0x106 | PhotometricInterpretation | SHORT | Color space interpretation |
+| 277 | 0x115 | SamplesPerPixel | SHORT | Number of components per pixel |
+| 284 | 0x11C | PlanarConfiguration | SHORT | 1=chunky, 2=planar |
+
+**PlanarConfiguration 1 (chunky)**: Components interleaved per pixel (RGBRGB...)
+
+**PlanarConfiguration 2 (planar)**: Each component in separate plane. StripOffsets/ByteCounts arranged as SamplesPerPixel rows of StripsPerImage columns.
+
+**Specification-confirmed** (TIFF Revision 6.0, §§ 6, 7)
+
+#### 4.4.7 Photometric Interpretation
+
+| Value | Name | Format |
+|-------|------|--------|
+| 0 | WhiteIsZero | Bilevel/grey: 0=white |
+| 1 | BlackIsZero | Bilevel/grey: 0=black |
+| 2 | RGB | Red, Green, Blue interleaved |
+| 3 | Palette color | Index into ColorMap |
+| 4 | Transparency mask | 1-bit mask for another image |
+| 5 | Separated | CMYK (ink coverage per component) |
+| 6 | YCbCr | Luma + chroma components |
+| 8 | CIE L*a*b* | 1976 LAB color space |
+| 32803 | Colour filter array | Raw Bayer sensor data (TIFF/EP, DNG) |
+
+**Specification-confirmed** (TIFF Revision 6.0, §§ 4-8)
+
+#### 4.4.8 Metadata Tags (EXIF, GPS, IPTC, XMP, ICC)
+
+**EXIF SubIFD**
+
+| Tag | Hex | Name | Type | Purpose |
+|-----|-----|------|------|---------|
+| 34665 | 0x8769 | ExifIFD | LONG or IFD | Offset to EXIF sub-IFD |
+
+**GPS IFD**
+
+| Tag | Hex | Name | Type | Purpose |
+|-----|-----|------|------|---------|
+| 34853 | 0x8825 | GPSIFD | LONG or IFD | Offset to GPS sub-IFD |
+
+**Key EXIF Tags** (JEITA CP-3451):
+
+| Tag | Name | Type | Description |
+|-----|------|------|-------------|
+| 33434 | ExposureTime | RATIONAL | Exposure time in seconds |
+| 33437 | FNumber | RATIONAL | F-stop number |
+| 34850 | ExposureProgram | SHORT | Exposure program (0=undefined, 1=manual, 2=normal, etc.) |
+| 36864 | ExifVersion | BYTE | EXIF version number (e.g., 0232) |
+| 36867 | DateTimeOriginal | ASCII | When picture was taken |
+| 37378 | FocaLength | RATIONAL | Focal length in mm |
+| 40960 | FlashpixVersion | BYTE | Flashpix version |
+| 40961 | ColorSpace | SHORT | Color space (1=sRGB, 65535=uncalibrated) |
+
+**GPS Tags**:
+
+| Tag | Name | Type | Description |
+|-----|------|------|-------------|
+| 0 | GPSVersionID | BYTE[4] | GPS version |
+| 1 | GPSLatitudeRef | ASCII | N/S |
+| 2 | GPSLatitude | RATIONAL[3] | Degrees, minutes, seconds |
+| 3 | GPSLongitudeRef | ASCII | E/W |
+| 4 | GPSLongitude | RATIONAL[3] | Degrees, minutes, seconds |
+| 6 | GPSAltitude | RATIONAL | Meters (0=above, 1=below) |
+| 29 | GPSDateStamp | ASCII | UTC date YYYY:MM:DD |
+
+**IPTC**
+
+| Tag | Hex | Name | Type | Description |
+|-----|-----|------|------|-------------|
+| 33723 | 0x83BB | IPTC | UNDEFINED or LONG | IPTC-NAA metadata records (captions, keywords, credits) |
+
+**XMP**
+
+| Tag | Hex | Name | Type | Description |
+|-----|-----|------|------|-------------|
+| 700 | 0x2BC | XMP | BYTE | UTF-8 XML XMP packet |
+
+**ICC Profile**
+
+| Tag | Hex | Name | Type | Description |
+|-----|-----|------|------|-------------|
+| 34675 | 0x8773 | ICCProfile | UNDEFINED | Embedded ICC color profile data |
+
+**Evidence classification**:
+- EXIF/GPS tag numbers: **Specification-confirmed** (TIFF/EP, Exif 2.32)
+- IPTC tag: **Specification-confirmed** (IPTC-NAA)
+- XMP tag: **Library-confirmed** (Adobe XMP specification)
+- ICC profile tag: **Specification-confirmed** (ICC profile embedding spec)
+
+#### 4.4.9 Color Map (Palette Color Images)
+
+For `PhotometricInterpretation = 3`, the ColorMap provides RGB triplets:
+
+| Tag | Hex | Name | Type | Size | Description |
+|-----|-----|------|------|------|-------------|
+| 320 | 0x140 | ColorMap | SHORT | 3 × 2^BitsPerSample entries | Red/Green/Blue values, 16-bit each |
+
+The ColorMap stores color values for palette-indexed images where each pixel is an index into this table.
+
+**Specification-confirmed** (TIFF Revision 6.0, §5 Palette Color Images)
+
+#### 4.4.10 SubIFDs and Multi-page Support
+
+**SubIFDs (Reduced Resolution)**
+
+| Tag | Hex | Name | Type | Notes |
+|-----|-----|------|------|-------|
+| 330 | 0x14A | SubIFDs | LONG or IFD (type 13) | Offsets to child IFDs, usually reduced-resolution versions |
+
+**Multi-page Files**: Multiple images stored as separate IFDs linked via Next IFD Offset chain. Each IFD defines a distinct image/subfile. Baseline TIFF readers need only read the first IFD.
+
+**NewSubFileType Tag**: Tag 273 can indicate subfile types (thumbnail, mask, etc.) via bit flags.
+
+**Specification-confirmed** (TIFF Revision 6.0, §2 Multiple Images)
+
+#### 4.4.11 Byte Order and Endianness
+
+All multi-byte values follow the byte order specified in the header (bytes 0-1):
+
+- `"II"` (little-endian): Least significant byte first
+- `"MM"` (big-endian): Most significant byte first
+
+**Important**: When reading values that span byte boundaries differently (e.g., 3-byte values), alignment rules apply. The specification does not require word alignment for 16-bit or 32-bit values.
+
+**Specification-confirmed** (TIFF Revision 6.0, Appendix D Byte Order)
+
+#### 4.4.12 Preserved/Bounded-Memory Strategy
+
+**Two-Pass Layout Analysis**:
+
+1. **First pass**: Read File Header, follow IFD pointers recursively to build metadata map
+2. **Second pass**: Read IFD entries, determine which fit inline (≤4 bytes) vs offset location
+3. **Image data**: Locate via StripOffsets or TileOffsets, verify against StripByteCounts/TileByteCounts
+
+**Key Implementation Challenges**:
+
+- IFD chain can be arbitrarily long; each offset is relative to file start
+- Values >4 bytes require additional reads at specified offsets
+- SubIFDs create recursive pointer structures
+- Multi-page files require traversing entire IFD chain
+
+**Preservation Strategy**:
+
+- Copy all IFD entries byte-for-byte when data unchanged
+- Preserve IFD ordering (ascending by tag)
+- Update IFD chain offsets when inserting/deleting entries
+- Handle SubIFD pointers appropriately for relocated data
+
+**Complexity Assessment**: Medium. Requires understanding recursive IFD traversal, offset calculations, and multiple pointer chains. SubIFDs and multi-page files add complexity. **Not yet verified** (design implication, requires implementation).
+
+#### 4.4.13 Evidence Summary
+
+| Finding | Classification |
+|---------|----------------|
+| File Header: 8 bytes (byte order, magic=42, first IFD offset) | Specification-confirmed |
+| IFD structure: count, 12-byte entries, next IFD offset | Specification-confirmed |
+| IFD Entry: Tag (2), Type (2), Count (4), Value/Offset (4) | Specification-confirmed |
+| Data types: BYTE, ASCII, SHORT, LONG, RATIONAL, etc. | Specification-confirmed |
+| Strip organization: StripOffsets, RowsPerStrip, StripByteCounts | Specification-confirmed |
+| Tile organization: TileWidth, TileLength, TileOffsets, TileByteCounts | Specification-confirmed |
+| Strips and tiles are mutually exclusive | Specification-confirmed |
+| Compression types 1 (None), 5 (LZW), 32773 (PackBits) | Specification-confirmed |
+| ImageWidth, ImageLength, BitsPerSample, SamplesPerPixel | Specification-confirmed |
+| PhotometricInterpretation values (0=WhiteIsZero, 1=BlackIsZero, 2=RGB, etc.) | Specification-confirmed |
+| PlanarConfiguration 1=chunky, 2=planar | Specification-confirmed |
+| EXIF via ExifIFD tag (34665) | Specification-confirmed |
+| GPS via GPSIFD tag (34853) | Specification-confirmed |
+| IPTC via tag (33723) | Specification-confirmed |
+| XMP via tag (700) | Library-confirmed |
+| ICC Profile via tag (34675) | Specification-confirmed |
+| SubIFDs for reduced resolution (tag 330) | Specification-confirmed |
+| Multi-page via IFD chain | Specification-confirmed |
+| Byte order endianness (II=LE, MM=BE) | Specification-confirmed |
+| ColorMap for palette images (tag 320) | Specification-confirmed |
+| TIFF Parser/Writer Status (Rust): Not implemented | Library-confirmed |
 
 ### 4.5 BigTIFF Research
 
@@ -973,7 +1266,7 @@ Each region must be checked independently for overlaps and file bounds:
 | PNG | Sequential chunks with CRC | EXIF (eXIf), ICC (iCCP), XMP (iTXt), IPTC (no dedicated standard chunk), text (tEXt/zTXt/iTXt) | Not implemented | Not implemented | Streaming: chunk-by-chunk scan, fixed buffers, temp output spooling; design implication | Not yet verified |
 | GIF | Fixed blocks with data sub-blocks; no checksum | No dedicated metadata chunks; Comment Extension (text); Application Extension (application-defined); Plain Text Extension (rendered text) | Not implemented | Not implemented | Sequential: read blocks, skip/copy sub-block chains, spool output in temp file for order changes; no CRC handling | Medium |
 | BMP | DIB headers (40/52/56/108/124 bytes), pixel offset, color masks, ICC profile (V5 only) | No EXIF/IPTC/XMP; ICC (V5); resolution (DIB fields); color space (V4/V5) | Not implemented | Not implemented | Two-pass: read header to determine variant, copy pixel data by offset; ICC via V5 fields; requires offset updates for modifications | Medium |
-| Classic TIFF | Pending | Pending | Pending | Pending | Pending | Pending |
+| Classic TIFF | IFDs, entries with value/offset rules, SubIFDs, EXIF/GPS/IPTC/XMP/ICC tags, strips/tiles, multi-page | EXIF (ExifIFD), GPS (GPSIFD), IPTC (tag 33723), XMP (tag 700), ICC (tag 34675); also ColorMap, SubIFDs | Not implemented | Not implemented | Two-pass: traverse IFD chain reading entries; copy values inline or by offset; handle SubIFD pointers; preserve IFD ordering; requires offset relocation for modifications | Medium-High |
 | BigTIFF | Pending | Pending | Pending | Pending | Pending | Pending |
 | WebP | Pending | Pending | Pending | Pending | Pending | Pending |
 | AVIF | Pending | Pending | Pending | Pending | Pending | Pending |
@@ -991,7 +1284,7 @@ Each region must be checked independently for overlaps and file bounds:
 | Google *Wuffs* GIF decoder (decode_gif.wuffs) | Library-confirmed: NETSCAPE2.0 loop count recognition and interpretation |
 | Microsoft Windows SDK: *Bitmap Image Formats* (latest) | Specification-confirmed: BITMAPINFOHEADER (40 bytes), BITMAPV4INFOHEADER (108 bytes), BITMAPV5INFOHEADER (124 bytes) |
 | Historical BMP Extensions (V2/V3) | Not specification-confirmed (historical Microsoft extensions, biSize=40 with 52/56-byte total) |
-| TIFF Revision 6.0 (Adobe) | Needs verification: exact location |
+| TIFF Revision 6.0 (Adobe) | Specification-confirmed: §§ 2 (File Header, IFD Entry), 4-8 (Image Types), 9 (Compression), 15 (Tiled Images) |
 | BigTIFF Specification (Adobe) | Needs verification: exact document |
 | WebP Community Specification (Google) | Needs verification: version |
 | OpenCV BMP I/O Library | Library-confirmed: BMP format support; ICC profile handling **requires specific version verification** |
