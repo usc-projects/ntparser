@@ -653,7 +653,7 @@ impl ImageFormat {
 
 #### 4.3.2 DIB Header Variants
 
-The DIB Header identifies the format version by its biSize field and total header size.
+The DIB Header identifies the format version by its biSize field.
 
 **Standard Microsoft Structures (documented in Windows SDK):**
 
@@ -672,11 +672,15 @@ When biSize = 40, some applications emit extended headers with masks at offsets 
 | BITMAPV2INFOHEADER variant | 52 | 40-52 | RGB masks (3 fields) |
 | BITMAPV3INFOHEADER variant | 56 | 40-56 | RGBA masks (4 fields) |
 
-**Identifier Ambiguity:** When biSize = 40, distinguishing BITMAPINFOHEADER from V2/V3 extensions requires examining the file structure:
-- If BI_BITFIELDS present: masks may be *external* (after header) or *embedded* (historical extension)
-- No deterministic rule exists; context and file structure determine actual layout
+**Critical Distinction:** When biSize = 40, the DIB header is defined as **exactly 40 bytes**. The additional 12 or 16 bytes found in V2/V3 variants are **external payload**, NOT part of the DIB header proper. They must be detected by examining the file structure after header_end.
 
-**header_end** is defined as: `header_end = DIB_start + biSize`. For biSize = 40, this is the minimum DIB header extent. External masks, Color Table, ICC profile, and pixel data occupy regions after header_end.
+**header_end** is defined as: `header_end = DIB_start + biSize`. For biSize = 40, header_end = DIB_start + 40. Any additional bytes (masks, extensions) exist after header_end.
+
+**Safe Behavior for Ambiguous Cases:** When V2/V3 cannot be distinguished from external masks:
+- Parse only the confirmed 40-byte header first
+- Detect BI_BITFIELDS by examining biCompression value
+- Check bfOffBits against expected minimum (40 for no masks, 52 for RGB masks, 56 for RGBA masks)
+- If structure is ambiguous, do not assume a specific format; report as "historical extension or external masks"
 
 **Specification-confirmed** (Microsoft Windows SDK, BITMAPINFOHEADER documentation)
 
@@ -715,7 +719,7 @@ Total size: 52 bytes (V2 without alpha), 56 bytes (V3 with alpha).
 **Not specification-confirmed** - historical extension observed in some BMP encoders.
 
 ##### BITMAPV4 Header (108 bytes, §4.3)
-Extends BITMAPINFOHEADER with color space and gamma fields:
+Extends BITMAPINFOHEADER with color space and gamma fields. The masks at offsets 40-52 are **defined fields within the header itself**, not external regions:
 
 | Offset | Field | Type | Description |
 |--------|-------|------|-------------|
@@ -729,7 +733,7 @@ Extends BITMAPINFOHEADER with color space and gamma fields:
 | 100 | bV4GammaGreen | FXPT2DOT30 | Green gamma correction |
 | 104 | bV4GammaBlue | FXPT2DOT30 | Blue gamma correction |
 
-Note: BITMAPV4 does NOT include ICC profile fields. That was added in V5.
+Note: BITMAPV4 does NOT include ICC profile fields. That was added in V5. Masks are integral header fields, not external regions.
 
 **Specification-confirmed** (Microsoft BMP Specification, BITMAPV4INFOHEADER)
 
@@ -765,7 +769,14 @@ The Color Table is optional. Presence is determined by:
 - Red: 1 byte
 - Reserved: 1 byte (must be 0)
 
-Color Table follows DIB Header immediately. Maximum 256 entries (1024 bytes).
+**Position Calculation:** Color Table starts immediately after:
+1. The DIB header (header_end = DIB_start + biSize)
+2. Any external masks (if biCompression = BI_BITFIELDS with masks after header)
+3. Any ICC profile (if present before palette)
+
+Therefore: `color_table_start = MAX(header_end, masks_end, profile_end)` when these regions exist.
+
+Color Table extent: `color_table_end = color_table_start + 4 × entries` (entries from biClrUsed or default). Maximum 256 entries (1024 bytes).
 
 **Specification-confirmed** (Microsoft BMP Specification, Color Table)
 
@@ -785,16 +796,21 @@ Indexed formats (biBitCount = 1, 4, 8, RLE8/RLE4) use the Color Table to map ind
 
 **biCompression = 3 (BI_BITFIELDS) Mask Locations**
 
-Masks defining channel positions exist in three distinct configurations:
+Masks defining channel positions exist in three distinct configurations. The parser determines the actual configuration by examining bfOffBits:
 
 **Case 1: 40-byte BITMAPINFOHEADER with external masks**
 Masks occupy bytes 40-52 (RGB) or 40-56 (RGBA) **after** the standard 40-byte header. This is the standard interpretation: masks are NOT Color Table entries. bfOffBits must be >= 52 (or 56 for alpha).
 
 **Case 2: Historical V2/V3 extensions (non-standard)**
-Masks are embedded within the DIB header itself, making total header 52 or 56 bytes. This configuration is ambiguous with Case 1; detection requires contextual analysis.
+Masks are embedded as external payload after the 40-byte header (not part of DIB header proper). Total structure extends to 52 or 56 bytes. This configuration is ambiguous with Case 1; detection requires contextual analysis.
 
 **Case 3: BITMAPV4/V5 headers**
-Masks are defined fields within the header at offsets 40-52 (identical byte positions to Case 1, but within structured header).
+Masks (and other extensions) are defined fields within the header itself at offsets 40-52 (or 40-56).
+
+**Determining Actual Configuration:**
+- Calculate minimum header extent: `min_end = 40` (no masks) or `40 + num_masks*4` (with masks)
+- If `bfOffBits >= min_end`: masks are present before pixel data
+- If structure is ambiguous (bfOffBits could fit either configuration): parser should report as "external masks or historical extension"
 
 **Standard 16-bit masks:**
 - RGB 565: Red 0xF800, Green 0x07E0, Blue 0x001F
@@ -810,30 +826,34 @@ Masks are defined fields within the header at offsets 40-52 (identical byte posi
 **V5 ICC Profile Location**
 - bmiProfileData: Offset **from start of BITMAPV5HEADER** (the DIB header's first byte)
 - bmiProfileSize: Size of the embedded ICC profile in bytes
-- ICC profile data can appear anywhere between DIB header end and pixel data
-- Profile placement is determined by bmiProfileData relative to DIB start, NOT by bfOffBits
+- Per Microsoft BITMAPV5INFOHEADER specification, the ICC profile is stored **after the color table** (if present) at file position `DIB_start + bmiProfileData`
 
 **Position Validation (Independent Region Checks)**
 
 Each region must be checked independently for overlaps and file bounds:
 
 1. `DIB_start = file_start + 14` (after 14-byte File Header)
-2. `header_end = DIB_start + biSize` (DIB header extent; biSize defines total header size)
-3. **Masks region** (if biCompression = BI_BITFIELDS with embedded masks):
-   - Present only when total header exceeds biSize value
-   - `masks_start = DIB_start + 40` (or next available byte)
-   - `masks_end = masks_start + num_masks × 4`
+2. `header_end = DIB_start + biSize` (DIB header extent; biSize defines total header size including V4/V5 fields)
+3. **Masks region** (case-dependent):
+   - For BITMAPINFOHEADER with BI_BITFIELDS: masks are external at 40-52 or 40-56
+   - For BITMAPV4/V5: masks are **header fields** at offsets 40-52 (included in biSize)
+   - For V2/V3 historical extensions: masks may be *external* after header or interpreted as historical extension payload
 4. **Color Table region** (if biBitCount <= 8 and not JPEG/PNG):
-   - `color_table_start = MAX(header_end, masks_end)` (after masks if present)
+   - `color_table_start = MAX(header_end, masks_end_external)` (only when masks are external; V4/V5 have no external masks)
    - `color_table_end = color_table_start + 4 × entries` (entries from biClrUsed or default)
 5. **ICC Profile region** (V5 only):
    - `profile_start = DIB_start + bmiProfileData`
    - `profile_end = profile_start + bmiProfileSize`
 
+**V5 Layout Requirements (per Microsoft documentation):**
+- ICC profile follows the color table when present
+- Profile may also appear between color table and pixel data
+- Profile MUST be located before bfOffBits
+
 **Overlap Detection Rules**
 - Each region must be checked for overlap with all other regions
 - Profile must NOT extend beyond `bfOffBits`
-- For ambiguous V2/V3 cases: masks may be *external* (between header_end and color_table_start) or *embedded* (part of extended header); structure analysis determines actual layout
+- For ambiguous V2/V3 cases: masks may be *external* (between header_end and color_table_start) or interpreted as historical extension payload
 
 **V4 Color Space Flags**
 - bV4CSType: Color space indicator (0=RGB, 0x73524742="sRGB", etc.)
@@ -956,7 +976,7 @@ Each region must be checked independently for overlaps and file bounds:
 | JPEG | Pending | Pending | Implemented — structural parsing through first SOS | Pending | Pending | Pending |
 | PNG | Sequential chunks with CRC | EXIF (eXIf), ICC (iCCP), XMP (iTXt), IPTC (no dedicated standard chunk), text (tEXt/zTXt/iTXt) | Not implemented | Not implemented | Streaming: chunk-by-chunk scan, fixed buffers, temp output spooling; design implication | Not yet verified |
 | GIF | Fixed blocks with data sub-blocks; no checksum | No dedicated metadata chunks; Comment Extension (text); Application Extension (application-defined); Plain Text Extension (rendered text) | Not implemented | Not implemented | Sequential: read blocks, skip/copy sub-block chains, spool output in temp file for order changes; no CRC handling | Medium |
-| BMP | DIB headers (40/56/108/124 bytes), pixel offset, color masks, ICC profile (V5 only) | No EXIF/IPTC/XMP; ICC (V5); resolution (DIB fields); color space (V4/V5) | Not implemented | Not implemented | Two-pass: read header to determine variant, copy pixel data by offset; ICC via V5 fields; requires offset updates for modifications | Medium |
+| BMP | DIB headers (40/52/56/108/124 bytes), pixel offset, color masks, ICC profile (V5 only) | No EXIF/IPTC/XMP; ICC (V5); resolution (DIB fields); color space (V4/V5) | Not implemented | Not implemented | Two-pass: read header to determine variant, copy pixel data by offset; ICC via V5 fields; requires offset updates for modifications | Medium |
 | Classic TIFF | Pending | Pending | Pending | Pending | Pending | Pending |
 | BigTIFF | Pending | Pending | Pending | Pending | Pending | Pending |
 | WebP | Pending | Pending | Pending | Pending | Pending | Pending |
