@@ -796,10 +796,10 @@ Indexed formats (biBitCount = 1, 4, 8, RLE8/RLE4) use the Color Table to map ind
 
 **biCompression = 3 (BI_BITFIELDS) Mask Locations**
 
-Masks defining channel positions exist in three distinct configurations. The parser determines the actual configuration by examining bfOffBits:
+Masks defining channel positions exist in three distinct configurations. The parser determines the actual configuration by examining the header structure:
 
 **Case 1: 40-byte BITMAPINFOHEADER with external masks**
-Masks occupy bytes 40-52 (RGB) or 40-56 (RGBA) **after** the standard 40-byte header. This is the standard interpretation: masks are NOT Color Table entries. bfOffBits must be >= 52 (or 56 for alpha).
+Masks occupy bytes 40-52 (RGB) or 40-56 (RGBA) **after** the standard 40-byte header. This is the standard interpretation: masks are NOT Color Table entries.
 
 **Case 2: Historical V2/V3 extensions (non-standard)**
 Masks are embedded as external payload after the 40-byte header (not part of DIB header proper). Total structure extends to 52 or 56 bytes. This configuration is ambiguous with Case 1; detection requires contextual analysis.
@@ -841,9 +841,9 @@ Each region must be checked independently for overlaps and file bounds:
    - `profile_end = profile_start + bmiProfileSize`
 
 **V5 Layout Requirements (per Microsoft documentation):**
-- ICC profile follows the color table when present
-- Profile may also appear between color table and pixel data
-- Profile MUST be located before bfOffBits
+- ICC profile follows the color table when present (`profile_start >= color_table_end`)
+- ICC profile MUST be located before `bfOffBits` (`profile_end <= bfOffBits`)
+- No other structural elements are permitted between color table and pixel data in standard V5
 
 **Overlap Detection Rules**
 - Each region must be checked for overlap with all other regions
@@ -886,7 +886,7 @@ Each region must be checked independently for overlaps and file bounds:
 |--------------|----------------------------|------------------|
 | File Header | Yes | 14 bytes; bfSize must be updated if content changes |
 | DIB Header (by version) | Yes | Must match version; biSizeImage, bfSize may need updates |
-| Color Table | Yes (unchanged) | 4 bytes × biClrUsed entries, present when biBitCount <= 8 |
+| Color Table | Yes (unchanged) | 4 bytes × entries, present when biBitCount <= 8; entries = biClrUsed or 2^biBitCount if biClrUsed=0 |
 | Pixel Data | Yes (unchanged) | Requires correct row alignment; biSizeImage field must match |
 | ICC Profile (V5) | Yes (unchanged) | From (DIB_start + bmiProfileData) to (profile_start + bmiProfileSize) |
 | Unknown data after pixel data | Yes (unchanged) | May be application-specific |
@@ -899,7 +899,7 @@ Each region must be checked independently for overlaps and file bounds:
 - Color tables are optional; 24/32-bit images don't need them
 
 **Bounded-Memory Strategy**
-- **Fixed-size buffers:** 40 bytes for INFOHEADER, 56 for V2/V3, 108 for V4, 124 for V5
+- **Fixed-size buffers:** 40 bytes for INFOHEADER/V2/V3 (biSize=40), 108 for V4, 124 for V5
 - **Two-pass approach:** First pass reads header to determine structure, second pass processes pixel data
 - **Offset calculation with overflow checks:** For each region, verify bounds before computing offsets
 - **Pixel data size for uncompressed formats:** If biSizeImage == 0, calculate:
@@ -934,8 +934,9 @@ Each region must be checked independently for overlaps and file bounds:
 | biClrUsed/biClrImportant: color table count | Specification-confirmed |
 | Color Table: 4 bytes per entry (BGRX), present for indexed formats | Specification-confirmed |
 | Pixel row alignment: padded to 4-byte boundary | Specification-confirmed |
-| BI_BITFIELDS: masks are separate fields after DIB header | Specification-confirmed |
-| V5 ICC profile: offset from DIB start, must be between header_end and bfOffBits | Specification-confirmed |
+| BI_BITFIELDS (INFOHEADER): external masks after 40-byte header | Specification-confirmed |
+| BI_BITFIELDS masks (V4/V5): header fields at offsets 40-52 | Specification-confirmed |
+| V5 ICC profile: offset from DIB start, follows color table, must be before bfOffBits | Specification-confirmed |
 | bV4Gamma: FXPT2DOT30 fixed-point (2 int bits, 30 frac bits) | Specification-confirmed |
 | No CRC or checksum in BMP | Specification-confirmed |
 | No EXIF/IPTC/XMP in BMP specification | Specification-confirmed |
