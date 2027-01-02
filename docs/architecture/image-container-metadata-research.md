@@ -676,11 +676,11 @@ When biSize = 40, some applications emit extended headers with masks at offsets 
 
 **header_end** is defined as: `header_end = DIB_start + biSize`. For biSize = 40, header_end = DIB_start + 40. Any additional bytes (masks, extensions) exist after header_end.
 
-**Safe Behavior for Ambiguous Cases:** When V2/V3 cannot be distinguished from external masks:
+**Safe Behavior for Ambiguous Cases:** Historical V2/V3 extensions cannot be distinguished from external masks by inspection alone. When ambiguity exists:
 - Parse only the confirmed 40-byte header first
 - Detect BI_BITFIELDS by examining biCompression value
-- Check bfOffBits against expected minimum (40 for no masks, 52 for RGB masks, 56 for RGBA masks)
-- If structure is ambiguous, do not assume a specific format; report as "historical extension or external masks"
+- Do not assume mask presence without explicit confirmation
+- Report as "historical extension or external masks" when ambiguous
 
 **Specification-confirmed** (Microsoft Windows SDK, BITMAPINFOHEADER documentation)
 
@@ -770,11 +770,11 @@ The Color Table is optional. Presence is determined by:
 - Reserved: 1 byte (must be 0)
 
 **Position Calculation:** Color Table starts immediately after:
+
 1. The DIB header (header_end = DIB_start + biSize)
 2. Any external masks (if biCompression = BI_BITFIELDS with masks after header)
-3. Any ICC profile (if present before palette)
 
-Therefore: `color_table_start = MAX(header_end, masks_end, profile_end)` when these regions exist.
+Therefore: `color_table_start = MAX(header_end, masks_end_external)` when external masks are present.
 
 Color Table extent: `color_table_end = color_table_start + 4 × entries` (entries from biClrUsed or default). Maximum 256 entries (1024 bytes).
 
@@ -806,11 +806,6 @@ Masks are embedded as external payload after the 40-byte header (not part of DIB
 
 **Case 3: BITMAPV4/V5 headers**
 Masks (and other extensions) are defined fields within the header itself at offsets 40-52 (or 40-56).
-
-**Determining Actual Configuration:**
-- Calculate minimum header extent: `min_end = 40` (no masks) or `40 + num_masks*4` (with masks)
-- If `bfOffBits >= min_end`: masks are present before pixel data
-- If structure is ambiguous (bfOffBits could fit either configuration): parser should report as "external masks or historical extension"
 
 **Standard 16-bit masks:**
 - RGB 565: Red 0xF800, Green 0x07E0, Blue 0x001F
