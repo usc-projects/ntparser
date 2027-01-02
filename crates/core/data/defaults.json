@@ -1,0 +1,309 @@
+{
+  "radio_groups": {
+    "structure_autoclean": {
+      "on:d": [
+        "On <r:structure_autoclean:on>",
+        null
+      ],
+      "off": [
+        "Off <r:structure_autoclean:off>",
+        null
+      ]
+    },
+    "structure_autosave": {
+      "on:d": [
+        "On <r:structure_autosave:on>",
+        null
+      ],
+      "off": [
+        "Off <r:structure_autosave:off>",
+        null
+      ]
+    },
+    "structure_savepath": {
+      "default_path:d": [
+        "Default <r:structure_savepath:default_path>",
+        null
+      ],
+      "work_path": [
+        "Work Path <r:structure_savepath:work_path>",
+        null
+      ],
+      "temp_path": [
+        "System Temp <r:structure_savepath:temp_path>",
+        null
+      ],
+      "custom_path": [
+        "Custom <r:structure_savepath:custom_path>",
+        [
+          "on_saveto",
+          "structure",
+          true
+        ]
+      ]
+    },
+    "bbcode_autosave": {
+      "on": [
+        "On <r:bbcode_autosave:on>",
+        null
+      ],
+      "off:d": [
+        "Off <r:bbcode_autosave:off>",
+        null
+      ]
+    },
+    "bbcode_savepath": {
+      "default_path:d": [
+        "Default <r:bbcode_savepath:default_path>",
+        null
+      ],
+      "work_path": [
+        "Work Path <r:bbcode_savepath:work_path>",
+        null
+      ],
+      "temp_path": [
+        "System Temp <r:bbcode_savepath:temp_path>",
+        null
+      ],
+      "custom_path": [
+        "Custom <r:bbcode_savepath:custom_path>",
+        [
+          "on_saveto",
+          "bbcode",
+          true
+        ]
+      ]
+    },
+    "target_size": {
+      "500px:d": [
+        "500px <r:target_size:500px>",
+        null
+      ],
+      "600px": [
+        "600px <r:target_size:600px>",
+        null
+      ],
+      "700px": [
+        "700px <r:target_size:700px>",
+        null
+      ],
+      "800px": [
+        "800px <r:target_size:800px>",
+        null
+      ],
+      "source": [
+        "Source <r:target_size:source>",
+        null
+      ],
+      "custom": [
+        "Custom <r:target_size:custom>",
+        "on_custom_size"
+      ]
+    },
+    "upload_format": {
+      "jpeg": [
+        "JPEG <r:upload_format:jpeg>",
+        null
+      ],
+      "png": [
+        "PNG <r:upload_format:png>",
+        null
+      ],
+      "gif": [
+        "GIF <r:upload_format:gif>",
+        null
+      ],
+      "bmp": [
+        "BMP <r:upload_format:bmp>",
+        null
+      ],
+      "auto:d": [
+        "Auto <r:upload_format:auto>",
+        null
+      ]
+    },
+    "prefilter": {
+      "turbid": [
+        "Turbid <r:prefilter:turbid>",
+        null
+      ],
+      "smooth": [
+        "Smooth <r:prefilter:smooth>",
+        null
+      ],
+      "balance": [
+        "Balance <r:prefilter:balance>",
+        null
+      ],
+      "sharp": [
+        "Sharp <r:prefilter:sharp>",
+        null
+      ],
+      "harsh": [
+        "Harsh <r:prefilter:harsh>",
+        null
+      ],
+      "auto": [
+        "Auto <r:prefilter:auto>",
+        null
+      ],
+      "off:d": [
+        "Off <r:prefilter:off>",
+        null
+      ]
+    },
+    "link_type": {
+      "direct:d": [
+        "Direct <r:link_type:direct>",
+        null
+      ],
+      "preview": [
+        "Preview <r:link_type:preview>",
+        null
+      ],
+      "linked": [
+        "Linked <r:link_type:linked>",
+        null
+      ],
+      "tagged": [
+        "Tagged <r:link_type:tagged>",
+        null
+      ]
+    },
+    "individual_mode": {
+      "separate:d": [
+        "Separate <r:individual_mode:separate>",
+        null
+      ],
+      "group": [
+        "Group <r:individual_mode:group>",
+        null
+      ]
+    },
+    "cue_control": {
+      "on:d": [
+        "On <r:cue_control:on>",
+        null
+      ],
+      "off": [
+        "Off <r:cue_control:off>",
+        null
+      ]
+    },
+    "numbering_control": {
+      "on:d": [
+        "On <r:numbering_control:on>",
+        null
+      ],
+      "off": [
+        "Off <r:numbering_control:off>",
+        null
+      ]
+    },
+    "parsing_control": {
+      "on:d": [
+        "On <r:parsing_control:on>",
+        null
+      ],
+      "off": [
+        "Off <r:parsing_control:off>",
+        null
+      ]
+    },
+    "downloader_savepath": {
+      "default_path:d": [
+        "Default <r:downloader_savepath:default_path>",
+        null
+      ],
+      "work_path": [
+        "Work Path <r:downloader_savepath:work_path>",
+        null
+      ],
+      "temp_path": [
+        "System Temp <r:downloader_savepath:temp_path>",
+        null
+      ],
+      "custom_path": [
+        "Custom <r:downloader_savepath:custom_path>",
+        [
+          "on_saveto",
+          "downloader",
+          true
+        ]
+      ]
+    },
+    "reuploader_autoclean": {
+      "on": [
+        "On <r:reuploader_autoclean:on>",
+        null
+      ],
+      "off:d": [
+        "Off <r:reuploader_autoclean:off>",
+        null
+      ]
+    },
+    "reupload_getapic": {
+      "on:d": [
+        "On <r:reupload_getapic:on>",
+        null
+      ],
+      "off": [
+        "Off <r:reupload_getapic:off>",
+        null
+      ]
+    }
+  },
+  "factory_defaults": {
+    "radios": {
+      "structure_autoclean": "on",
+      "structure_autosave": "on",
+      "structure_savepath": "default_path",
+      "bbcode_autosave": "off",
+      "bbcode_savepath": "default_path",
+      "upload_format": "auto",
+      "target_size": "500px",
+      "prefilter": "off",
+      "link_type": "direct",
+      "individual_mode": "separate",
+      "cue_control": "on",
+      "numbering_control": "on",
+      "parsing_control": "on",
+      "downloader_savepath": "default_path",
+      "reuploader_autoclean": "off",
+      "reupload_getapic": "on"
+    },
+    "gui": {
+      "last_path": "",
+      "meta_country": "",
+      "meta_format": "",
+      "meta_source": "",
+      "window_geometry": "800x500"
+    },
+    "uploader": {
+      "custom_size": "1.0m",
+      "jpeg_quality": 85,
+      "png_compression": 9,
+      "preview_size": 180,
+      "target_size": "500l"
+    },
+    "bbcode": {
+      "last_path": "",
+      "save_path": ""
+    },
+    "downloader": {
+      "last_path": "",
+      "save_path": ""
+    },
+    "structure": {
+      "last_path": "",
+      "save_path": ""
+    },
+    "user": {
+      "getapic_fp": "",
+      "getapic_lg": "",
+      "getapic_pw": "",
+      "http_proxy": "",
+      "https_proxy": ""
+    }
+  }
+}
