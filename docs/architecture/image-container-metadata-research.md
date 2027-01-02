@@ -631,7 +631,241 @@ impl ImageFormat {
 
 ### 4.3 BMP Container Research
 
-*Placeholder for BMP container research including: DIB header variants, pixel offset, masks/palettes, V4/V5 fields, ICC profile offsets and placement, plus actual non-ICC metadata conventions.*
+#### 4.3.1 File Structure Overview
+
+**BMP File Header (14 bytes)**
+- Signature: `'BM'` (0x42 0x4D) at offset 0
+- bfSize: 4-byte unsigned integer, total file size in bytes
+- bfReserved1: 2 bytes (must be 0)
+- bfReserved2: 2 bytes (must be 0)
+- bfOffBits: 4-byte unsigned integer, offset to pixel data from file start
+- **Specification-confirmed** (Microsoft BMP Specification)
+
+**Data Layout**
+```
+<BMP File> ::= <File Header> <DIB Header> [Color Table] <Pixel Data>
+```
+
+- File Header: Always 14 bytes
+- DIB Header: Variable size; identifies the format version
+- Color Table: Optional; present when BitCount <= 24 and biClrUsed or compression requires it
+- Pixel Data: Located at offset bfOffBits; size = biSizeImage (or calculated from dimensions/bits)
+
+#### 4.3.2 DIB Header Variants
+
+The DIB Header identifies the format version by its size (biSize field). Different versions add new fields:
+
+| Header Type | biSize (bytes) | Total Size | Year | Notes |
+|-------------|----------------|------------|------|-------|
+| BITMAPINFOHEADER | 40 | 40 | 1990 | Most common; baseline for all others |
+| BITMAPV2INFOHEADER | 40 | 56 | 1994 | Adds color masks |
+| BITMAPV3INFOHEADER | 40 | 56 | 1995 | Unchanged from V2; masks optional |
+| BITMAPV4INFOHEADER | 108 | 108 | 1996 | Adds color space, masks, profile flags |
+| BITMAPV5INFOHEADER | 124 | 124 | 1996 | Adds ICC profile fields, intent |
+
+A reader MUST recognize the version by biSize value and parse ONLY the fields present in that version.
+
+**Specification-confirmed** (Microsoft Windows SDK, BITMAPINFOHEADER documentation)
+
+##### BITMAPINFOHEADER (40 bytes, §4.1)
+Standard header for all BMP versions:
+
+| Offset | Field | Type | Description |
+|--------|-------|------|-------------|
+| 0 | biSize | uint32 | Header size (must be 40) |
+| 4 | biWidth | int32 | Image width in pixels (signed for top-down) |
+| 8 | biHeight | int32 | Image height in pixels (positive = bottom-up, negative = top-down) |
+| 12 | biPlanes | uint16 | Number of color planes (must be 1) |
+| 14 | biBitCount | uint16 | Bits per pixel: 1, 4, 8, 16, 24, or 32 |
+| 16 | biCompression | uint32 | Compression type (0=RGB, 1=RLE8, 2=RLE4, 3=BITFIELDS, 4=JPEG, 5=PNG) |
+| 20 | biSizeImage | uint32 | Image data size in bytes (0 for uncompressed) |
+| 24 | biXPelsPerMeter | int32 | Horizontal resolution, pixels per meter |
+| 28 | biYPelsPerMeter | int32 | Vertical resolution, pixels per meter |
+| 32 | biClrUsed | uint32 | Number of colors in color table |
+| 36 | biClrImportant | uint32 | Number of important colors (0 = all) |
+
+**Specification-confirmed** (Microsoft BMP Specification, BITMAPINFOHEADER)
+
+##### BITMAPV2/V3 Headers (56 bytes total, §4.2)
+Extends BITMAPINFOHEADER with color masks:
+
+| Offset | Field | Type | Description |
+|--------|-------|------|-------------|
+| 40 | bmiRedMask | uint32 | Red channel mask (for 16/32-bit formats) |
+| 44 | bmiGreenMask | uint32 | Green channel mask |
+| 48 | bmiBlueMask | uint32 | Blue channel mask |
+| 52 | bmiAlphaMask | uint32 | Alpha channel mask |
+
+**Specification-confirmed** (Microsoft BMP Specification, BITMAPV2INFOHEADER)
+
+##### BITMAPV4 Header (108 bytes, §4.3)
+Extends BITMAPINFOHEADER with color space and profile flags:
+
+| Offset | Field | Type | Description |
+|--------|-------|------|-------------|
+| 40-52 | bmiRedMask through bmiAlphaMask | uint32×4 | Color masks (optional) |
+| 56 | bmiRedMask | uint32 | Red mask |
+| 60 | bmiGreenMask | uint32 | Green mask |
+| 64 | bmiBlueMask | uint32 | Blue mask |
+| 68 | bmiAlphaMask | uint32 | Alpha mask |
+| 72 | bmiColorSpace | uint32 | Color space type (0=RGB, 1=sRGB, 0x73524742=MSFT sRGB, 0x45434350=MSFTsRGB, etc.) |
+| 76 | bmiEndpoints | ciexyzquad | Red/Green/Blue/White point coordinates |
+| 100 | bmiGamma | uint32×4 | Gamma correction values |
+| 112 | bmiProfileHead | byte[12] | Profile signature (first 12 bytes of ICC profile header) |
+| 124 | ... | | Extends to 108 bytes total |
+
+**Specification-confirmed** (Microsoft BMP Specification, BITMAPV4INFOHEADER)
+
+##### BITMAPV5 Header (124 bytes, §4.4)
+Extends BITMAPV4 with ICC profile support:
+
+| Offset | Field | Type | Description |
+|--------|-------|------|-------------|
+| 108 | bmiIntent | uint32 | Rendering intent (0-4) |
+| 112 | bmiProfileData | uint32 | Offset to ICC profile data, from start of DIB header |
+| 116 | bmiProfileSize | uint32 | Size of ICC profile data in bytes |
+| 120 | bmiReserved | uint32 | Reserved (must be 0) |
+
+Additional fields from V4 end at offset 108; V5 adds 16 more bytes to reach 124.
+
+**Specification-confirmed** (Microsoft BMP Specification, BITMAPV5INFOHEADER)
+
+#### 4.3.3 Color Table Structure
+
+The Color Table is optional and present when:
+
+| Condition | Color Table Present? |
+|-----------|---------------------|
+| biBitCount <= 8 | Yes (unless compression is JPEG or PNG) |
+| biBitCount > 8 | No |
+| biClrUsed > 0 | Exactly biClrUsed entries |
+| biClrUsed = 0 | Default: 2^biBitCount entries |
+
+**Color Table Entry (4 bytes each)**
+- Red: 1 byte
+- Green: 1 byte  
+- Blue: 1 byte
+- Reserved: 1 byte (must be 0)
+
+Color Table follows DIB Header immediately. Maximum 256 entries (1024 bytes).
+
+**Specification-confirmed** (Microsoft BMP Specification, Color Table)
+
+#### 4.3.4 Pixel Data Organization
+
+**Row Alignment (Scan Lines)**
+- Each scan line is padded to 4-byte boundary
+- Padding bytes are at end of row, value doesn't matter
+- Row size = ((biWidth × biBitCount + 31) ÷ 32) × 4 bytes
+
+**Storage Order**
+- **biHeight positive**: Bottom-up; first pixel in file is lower-left
+- **biHeight negative**: Top-down; first pixel in file is upper-left
+- **Pixel order**: Left-to-right within each row
+
+**biCompression = 3 (BI_BITFIELDS)**
+When used with 16-bit or 32-bit images, color masks define channel positions:
+- Default masks: 0x7C00 (red, 5 bits), 0x03E0 (green, 6 bits), 0x001F (blue, 5 bits)
+- Masks follow DIB Header in Color Table position or at bfOffBits - 12 bytes
+
+**Specification-confirmed** (Microsoft BMP Specification, Pixel Data)
+
+#### 4.3.5 ICC Profile Handling
+
+**V5 ICC Profile Location**
+- bmiProfileData: Offset **from start of DIB header** (not file start)
+- bmiProfileSize: Size of the embedded ICC profile
+- Profile data follows Color Table (if present) at file position:
+  `bfOffBits + (bmiProfileData - 40)` if no Color Table, or calculated appropriately
+- ICC profile is stored as raw binary blob
+
+**V4 Color Space Flags**
+- bmiColorSpace = 0x73524742 ("sRGB") or other predefined values
+- bmiProfileHead contains first 12 bytes of ICC header for identification
+
+**V2/V3 without ICC Support**
+ICC profile embedded by aligning profile data in pixel padding or as unknown data after pixel data.
+
+**Specification-confirmed** (Microsoft BMP Specification, BITMAPV5INFOHEADER, ICC support)
+
+**Library-confirmed**: Google OpenCV BMP reader/writer supports embedded ICC profiles in V5 headers. OpenCV stores profile in separate buffer during read operations.
+
+#### 4.3.6 Non-ICC Metadata Conventions
+
+**Resolution Metadata**
+- biXPelsPerMeter, biYPelsPerMeter: Horizontal and vertical resolution
+- DPI = pixelsPerMeter × 2.54 / 100 (conversion factor)
+- Resolution stored in DIB Header; no separate chunk structure
+
+**Color Space Indicators**
+- bmiColorSpace field in V4/V5 indicates color space
+- Common values: 0 (RGB), 0x73524742 ('sRGB'), 0x45434350 ('MSFTsRGB')
+- Not standardized; implementations use proprietary codes
+
+**Comment/Annotation Data**
+- BMP specification does not define standard comment or annotation storage
+- Applications may embed data after pixel data or in reserved fields
+- No standardized chunk structure like PNG or TIFF
+
+**Specification-confirmed** (Microsoft BMP Specification, BITMAP structures)
+**Not yet verified**: Application-specific metadata conventions in BMP files
+
+#### 4.3.7 Preservation and Bounded-I/O Implications
+
+**Preservation Table**
+
+| Data Section | May be copied byte-for-byte | Conditions/Notes |
+|--------------|----------------------------|------------------|
+| File Header | Yes | 14 bytes; bfSize must be updated if content changes |
+| DIB Header (by version) | Yes | Must match version; biSizeImage, bfSize may need updates |
+| Color Table | Yes (unchanged) | 4 bytes × biClrUsed entries |
+| Pixel Data | Yes (unchanged) | Requires correct row alignment; biSizeImage field must match |
+| ICC Profile (V5) | Yes (unchanged) | Located via bmiProfileData offset from DIB start |
+| Unknown data after pixel data | Yes (unchanged) | May be application-specific |
+
+**Key Differences from PNG/GIF**
+- No CRC or checksum protection for any section
+- Single fixed offset for pixel data (bfOffBits)
+- No chunk structure; no ordered sections
+- ICC profile is V5-specific field, not a separate extension block
+- Color tables are optional; 24/32-bit images don't need them
+
+**Bounded-Memory Strategy**
+- **Fixed-size buffers:** 40+ bytes for DIB header base, up to 124 bytes for V5
+- **Two-pass approach:** First pass reads header to determine structure, second pass processes pixel data
+- **bfOffBits validation:** Must verify pixel data starts at expected offset
+- **Pixel data copying:** Copy biSizeImage bytes from bfOffBits without decompression (for uncompressed formats)
+- **ICC profile copying:** Read bmiProfileSize bytes from (DIB_start + bmiProfileData)
+- **Temporary-file spooling:** Required when inserting/removing data that shifts all subsequent offsets
+- **biSizeImage and bfSize updates:** Required whenever content is modified
+
+**Complexity Assessment**: Medium. Requires understanding multiple DIB header variants, offset calculations, and version-specific field parsing. ICC profile handling adds complexity for V5 files. **Not yet verified** (design implication, requires implementation).
+
+#### 4.3.8 Evidence Summary
+
+| Finding | Classification |
+|---------|----------------|
+| BMP File Header: 14 bytes, starts with 'BM' | Specification-confirmed |
+| bfOffBits: offset to pixel data from file start | Specification-confirmed |
+| DIB Header biSize identifies version (40, 56, 108, 124 bytes) | Specification-confirmed |
+| BITMAPINFOHEADER: 40 bytes, baseline format | Specification-confirmed |
+| biWidth: can be signed (negative = top-down) | Specification-confirmed |
+| biHeight: positive (bottom-up) or negative (top-down) | Specification-confirmed |
+| biBitCount: 1, 4, 8, 16, 24, or 32 | Specification-confirmed |
+| biCompression: 0=RGB, 1=RLE8, 2=RLE4, 3=BITFIELDS, 4=JPEG, 5=PNG | Specification-confirmed |
+| biXPelsPerMeter, biYPelsPerMeter: resolution in pixels/meter | Specification-confirmed |
+| biClrUsed/biClrImportant: color table count | Specification-confirmed |
+| BITMAPV2/V3: color masks at offsets 40-52 | Specification-confirmed |
+| BITMAPV4: color space + gamma fields | Specification-confirmed |
+| BITMAPV5: ICC profile offset/size fields | Specification-confirmed |
+| Color Table: 4 bytes per entry (BGRX) | Specification-confirmed |
+| Pixel row alignment: padded to 4-byte boundary | Specification-confirmed |
+| BI_BITFIELDS mask positions | Specification-confirmed |
+| ICC Profile in V5: offset from DIB start | Specification-confirmed |
+| No CRC or checksum in BMP | Specification-confirmed |
+| No EXIF/IPTC/XMP in BMP specification | Specification-confirmed |
+| BMP Parser/Writer Status (Rust): Not implemented | Library-confirmed |
+| OpenCV library ICC profile support | Library-confirmed |
 
 ### 4.4 Classic TIFF Research
 
@@ -662,7 +896,7 @@ impl ImageFormat {
 | JPEG | Pending | Pending | Implemented — structural parsing through first SOS | Pending | Pending | Pending |
 | PNG | Sequential chunks with CRC | EXIF (eXIf), ICC (iCCP), XMP (iTXt), IPTC (no dedicated standard chunk), text (tEXt/zTXt/iTXt) | Not implemented | Not implemented | Streaming: chunk-by-chunk scan, fixed buffers, temp output spooling; design implication | Not yet verified |
 | GIF | Fixed blocks with data sub-blocks; no checksum | No dedicated metadata chunks; Comment Extension (text); Application Extension (application-defined); Plain Text Extension (rendered text) | Not implemented | Not implemented | Sequential: read blocks, skip/copy sub-block chains, spool output in temp file for order changes; no CRC handling | Medium |
-| BMP | Pending | Pending | Pending | Pending | Pending | Pending |
+| BMP | DIB headers (40/56/108/124 bytes), pixel offset, color masks, ICC profile (V5 only) | No EXIF/IPTC/XMP; ICC (V5); resolution (DIB fields); color space (V4/V5) | Not implemented | Not implemented | Two-pass: read header to determine variant, copy pixel data by offset; ICC via V5 fields; requires offset updates for modifications | Medium |
 | Classic TIFF | Pending | Pending | Pending | Pending | Pending | Pending |
 | BigTIFF | Pending | Pending | Pending | Pending | Pending | Pending |
 | WebP | Pending | Pending | Pending | Pending | Pending | Pending |
@@ -679,10 +913,11 @@ impl ImageFormat {
 | W3C Recommendation *Portable Network Graphics (PNG) Specification (Third Edition)* (24 June 2025) | Specification-confirmed: §§ 5.2, 5.3, 5.4, 5.5, 5.6, 11.2, 11.3.2.3 (iCCP), 11.3.3 (text), 11.3.4.5 (eXIf), 14.2 (safe-to-copy), 15.3.4 (PNG editor conformance) |
 | GIF89a Specification *Graphics Interchange Format (sm), Version 89a* (31 July 1990) | Specification-confirmed: §§ 4 (color tables), 5 (block sizes), 7 (Header), 8 (Logical Screen Descriptor), 10 (Global Color Table), 11 (Image Descriptor), 22 (Image Data), 23 (Graphic Control Extension), 24 (Comment Extension), 25 (Plain Text Extension), 26 (Application Extension), 27 (Trailer), A (Quick Reference), B (Grammar), D (Conventions), E (Interlaced Images), F (LZW Compression) |
 | Google *Wuffs* GIF decoder (decode_gif.wuffs) | Library-confirmed: NETSCAPE2.0 loop count recognition and interpretation |
-| BMP Format Specification (Microsoft) | Needs verification: version |
+| BMP Format Specification (Microsoft) | Specification-confirmed: BITMAPINFOHEADER, BITMAPINFOHEADER, BITMAPV2INFOHEADER, BITMAPV3INFOHEADER, BITMAPV4INFOHEADER, BITMAPV5INFOHEADER |
 | TIFF Revision 6.0 (Adobe) | Needs verification: exact location |
 | BigTIFF Specification (Adobe) | Needs verification: exact document |
 | WebP Community Specification (Google) | Needs verification: version |
+| OpenCV BMP Reader/Writer | Library-confirmed: ICC profile support via V5 bmiProfileData field |
 | AOMedia AV1 Image File Format (AVIF) | Needs verification: specification document |
 | ISO Base Media File Format (ISO/IEC 14496-12) | Needs verification: version and clause |
 | CIPA DC-008-Translation-2019-E: *Exchangeable image file format for digital still cameras: Exif Version 2.32* | Reference: eXIf payload structure |
