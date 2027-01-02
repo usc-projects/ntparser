@@ -653,19 +653,25 @@ impl ImageFormat {
 
 #### 4.3.2 DIB Header Variants
 
-The DIB Header identifies the format version by its size (biSize field). Different versions add new fields:
+The DIB Header identifies the format version by its biSize field and payload content. Two categories exist:
+
+**Standard Microsoft Structures (biSize == 40 means BITMAPINFOHEADER):**
 
 | Header Type | biSize (bytes) | Total Size | Year | Notes |
 |-------------|----------------|------------|------|-------|
-| BITMAPINFOHEADER | 40 | 40 | 1990 | Most common; baseline for all others |
-| BITMAPV2INFOHEADER | 40 | 52 | 1994 | Extends BITMAPINFOHEADER with color masks; historical Microsoft variant |
-| BITMAPV3INFOHEADER | 40 | 56 | 1995 | Unchanged biSize; adds alpha mask as optional Microsoft extension |
-| BITMAPV4INFOHEADER | 108 | 108 | 1996 | Color space fields, gamma; no ICC profile fields |
-| BITMAPV5INFOHEADER | 124 | 124 | 1996 | Extends V4 with ICC profile offset/size and rendering intent |
+| BITMAPINFOHEADER | 40 | 40 | 1990 | Baseline; masks after header if BI_BITFIELDS |
+| BITMAPV4INFOHEADER | 108 | 108 | 1996 | Color space fields; masks in header or after |
+| BITMAPV5INFOHEADER | 124 | 124 | 1996 | Extends V4 with ICC profile support |
 
-**Important distinction:** BITMAPV2/V3 are non-standard Microsoft historical extensions. Their structure overlaps with BITMAPINFOHEADER at biSize=40; parsers must examine payload content beyond biSize to distinguish them. V4/V5 are standardized extensions.
+**Historical Microsoft Extensions (biSize == 40 with extended payload):**
 
-A parser MUST read header version fields and parse ONLY the fields present in that version.
+When biSize = 40, the header extends beyond 40 bytes:
+- **BITMAPV2INFOHEADER**: Total 52 bytes (masks at offsets 40-52)
+- **BITMAPV3INFOHEADER**: Total 56 bytes (masks at offsets 40-56)
+
+These are non-standard extensions. Parsers distinguish them by detecting total header size beyond biSize=40.
+
+**General Rule:** `header_end = file_start + 14 + total_size`. For biSize=40 with BI_BITFIELDS, masks may extend the header or appear at bfOffBits-12.
 
 **Specification-confirmed** (Microsoft Windows SDK, BITMAPINFOHEADER documentation)
 
@@ -743,7 +749,7 @@ The Color Table is optional. Presence is determined by:
 | biBitCount <= 8 | Yes, unless biCompression is JPEG (4) or PNG (5) |
 | biBitCount = 16 with BI_BITFIELDS | May be present if masks are not in DIB header; otherwise masks are standard RGB 565 |
 | biBitCount = 32 | No, except when biCompression indicates palette-based (non-standard) |
-| biCompression = RLE8/RLE4 | No color table (compression requires 2-bit or 4-bit indexed) |
+| biCompression = RLE8/RLE4 | **Yes** (indexed format requires palette for color mapping) |
 | biClrUsed > 0 | Exactly biClrUsed entries if > 0 |
 | biClrUsed = 0 | Default: 2^biBitCount entries for biBitCount <= 8 |
 
@@ -757,7 +763,7 @@ Color Table follows DIB Header immediately. Maximum 256 entries (1024 bytes).
 
 **Specification-confirmed** (Microsoft BMP Specification, Color Table)
 
-Indexed formats (biBitCount = 1, 4, 8) use the Color Table to map indices to RGB colors. True-color formats (16, 24, 32) do not use Color Table.
+Indexed formats (biBitCount = 1, 4, 8, RLE8/RLE4) use the Color Table to map indices to RGB colors. True-color formats (16, 24, 32 with BI_RGB) do not use Color Table.
 
 #### 4.3.4 Pixel Data Organization
 
@@ -772,7 +778,16 @@ Indexed formats (biBitCount = 1, 4, 8) use the Color Table to map indices to RGB
 - **Pixel order**: Left-to-right within each row
 
 **biCompression = 3 (BI_BITFIELDS)**
-When used with 16-bit or 32-bit images, color masks define channel positions:
+When used with 16-bit or 32-bit images, color masks define channel positions. Location depends on header version:
+
+**Masks in extended BITMAPINFOHEADER (V2/V3):**
+Masks at offsets 40-52 (V2/V3 total 52/56 bytes). Parser must detect extended header by total_size > 40.
+
+**Masks in BITMAPINFOHEADER with BI_BITFIELDS (standard):**
+Masks are NOT part of Color Table. For standard BITMAPINFOHEADER (total 40 bytes):
+- When masks present, they occupy the position where Color Table would be for indexed images
+- Masks are at offsets 40-52 (3 × 4 bytes = RGB masks) or 40-56 (4 × 4 bytes = RGBA masks)
+- bfOffBits must be >= 52 (or 56 for alpha) to accommodate masks
 
 **Standard RGB 565 masks (16-bit):**
 - Red: 0xF800 (5 bits at position 11)
@@ -791,7 +806,7 @@ When used with 16-bit or 32-bit images, color masks define channel positions:
 - Blue: 0x000000FF
 - Alpha: 0xFF000000
 
-Masks appear either immediately after DIB Header (overwriting Color Table position) or at `bfOffBits - 12` bytes from file start when bfOffBits > header_size_and_masks.
+Note: Absence of masks does NOT imply standard RGB 565. The application determines format interpretation.
 
 **Specification-confirmed** (Microsoft BMP Specification, Pixel Data)
 
@@ -800,21 +815,22 @@ Masks appear either immediately after DIB Header (overwriting Color Table positi
 **V5 ICC Profile Location**
 - bmiProfileData: Offset **from start of BITMAPV5HEADER** (the DIB header's first byte)
 - bmiProfileSize: Size of the embedded ICC profile in bytes
-- ICC profile data follows the Color Table (if present) at file position:
-  `DIB_start + bmiProfileData`
-- Profile data must NOT overlap with pixel data region
+- ICC profile data can appear anywhere between DIB header end and pixel data
+- Profile placement is determined by bmiProfileData relative to DIB start, NOT by bfOffBits
 
 **Position Validation Rules**
 1. `DIB_start = file_start + 14` (after 14-byte File Header)
-2. `bfOffBits = DIB_start + biSize` (pixel data begins after full DIB header)
-3. `profile_start = DIB_start + bmiProfileData`
-4. `profile_end = profile_start + bmiProfileSize`
-5. Profile region must satisfy: `profile_end <= bfOffBits` (profile precedes pixel data)
-6. Profile must not overlap with Color Table region
+2. `header_end = DIB_start + total_header_size` (header + masks + color table if any)
+3. `bfOffBits = actual offset to pixel data` (may include masks, color table, ICC profile)
+4. `profile_start = DIB_start + bmiProfileData`
+5. `profile_end = profile_start + bmiProfileSize`
+6. **Critical:** Verify `profile_start >= header_end` AND `profile_end <= bfOffBits` (profile must be fully contained in header-to-pixel region)
+7. Profile must NOT overlap with pixel data region
 
 **V4 Color Space Flags**
 - bV4CSType: Color space indicator (0=RGB, 0x73524742="sRGB", etc.)
-- No ICC profile storage in V4; bV4Gamma fields provide alternative color information
+- CIEXYZTRIPLE at offset 60: contains three CIEXYZ structures (Red, Green, Blue) defining primary chromaticities
+- bV4Gamma: Fixed-point 2.16 format (value = fixed_point / 65536.0) for gamma values
 
 **Specification-confirmed** (Microsoft BMP Specification, BITMAPV5INFOHEADER)
 **Not yet verified**: ICC profile embedding conventions in V2/V3 or post-pixel-data locations
@@ -862,8 +878,10 @@ Masks appear either immediately after DIB Header (overwriting Color Table positi
 **Bounded-Memory Strategy**
 - **Fixed-size buffers:** 40 bytes for INFOHEADER, 56 for V2/V3, 108 for V4, 124 for V5
 - **Two-pass approach:** First pass reads header to determine structure, second pass processes pixel data
-- **Offset validation:** Verify DIB_start = 14, bfOffBits = DIB_start + biSize
-- **Pixel data copying:** Copy biSizeImage bytes from bfOffBits without decompression (for uncompressed formats)
+- **Offset validation:** Verify DIB_start = 14, header_end = DIB_start + total_header_size (including masks, color table)
+- **bfOffBits validation:** Verify pixel data starts at bfOffBits (must be >= header_end)
+- **Pixel data size:** If biSizeImage == 0, calculate: `(abs(biWidth) * abs(biHeight) * biBitCount + 31) >> 3` rounded up to 4-byte boundary for each row
+- **Pixel data copying:** Copy calculated_or_biSizeImage bytes from bfOffBits without decompression (for uncompressed formats)
 - **ICC profile copying:** Read bmiProfileSize bytes from (DIB_start + bmiProfileData); validate profile_end <= bfOffBits
 - **Temporary-file spooling:** Required when inserting/removing data that shifts all subsequent offsets
 - **biSizeImage and bfSize updates:** Required whenever content is modified
